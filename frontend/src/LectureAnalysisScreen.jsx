@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, Legend } from 'recharts'
 import { Download, ArrowLeft, MessageCircle, Brain, AlertCircle } from 'lucide-react'
+import html2canvas from 'html2canvas'
+import jsPDF from 'jspdf'
 
 // ============================================
 // 🧪 TEST: 하드코딩된 테스트용 강의 분석 데이터
@@ -75,6 +77,8 @@ const getGradientColor = (current, next) => {
 
 function LectureAnalysisScreen({ lectureId, onBack }) {
   const [lectureData] = useState(TEST_LECTURE_DATA)
+  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false)
+  const contentRef = useRef(null)
 
   // 참여도 타임라인 데이터를 그래프용으로 변환
   // 각 구간별로 별도의 dataKey를 추가하여 별도 Line으로 그릴 수 있도록 함
@@ -115,13 +119,76 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
     })
   }
 
-  const handleExportPDF = () => {
-    // PDF 내보내기 기능 (추후 구현)
-    alert('PDF export functionality will be implemented soon.')
+  const handleExportPDF = async () => {
+    if (!contentRef.current) return
+
+    setIsGeneratingPDF(true)
+    try {
+      // PDF 생성에 필요한 요소들을 표시
+      const contentElement = contentRef.current
+
+      // 버튼들을 숨기기
+      const backButton = contentElement.querySelector('button[class*="hover:bg-gray-100"]')
+      const exportButton = contentElement.querySelector('button[class*="bg-primary-500"]')
+      const backButtonStyle = backButton ? backButton.style.display : null
+      const exportButtonStyle = exportButton ? exportButton.style.display : null
+
+      if (backButton) backButton.style.display = 'none'
+      if (exportButton) exportButton.style.display = 'none'
+
+      // html2canvas로 페이지를 이미지로 변환
+      const canvas = await html2canvas(contentElement, {
+        scale: 2, // 고해상도를 위해 스케일 증가
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#f9fafb', // bg-gray-50과 유사한 색상
+        windowWidth: contentElement.scrollWidth,
+        windowHeight: contentElement.scrollHeight,
+      })
+
+      // 버튼들을 다시 보이게 하기
+      if (backButton) backButton.style.display = backButtonStyle || ''
+      if (exportButton) exportButton.style.display = exportButtonStyle || ''
+
+      const imgData = canvas.toDataURL('image/png')
+
+      // PDF 생성 (A4 크기, 세로 방향)
+      const pdf = new jsPDF('p', 'mm', 'a4')
+      const pdfWidth = pdf.internal.pageSize.getWidth()
+      const pdfHeight = pdf.internal.pageSize.getHeight()
+      const imgWidth = canvas.width
+      const imgHeight = canvas.height
+      const ratio = Math.min(pdfWidth / imgWidth, pdfHeight / imgHeight)
+      const imgScaledWidth = imgWidth * ratio
+      const imgScaledHeight = imgHeight * ratio
+
+      // 첫 페이지에 이미지 추가
+      pdf.addImage(imgData, 'PNG', 0, 0, imgScaledWidth, imgScaledHeight)
+
+      // 내용이 한 페이지를 넘어가면 추가 페이지 생성
+      let heightLeft = imgScaledHeight
+      let position = 0
+
+      while (heightLeft >= pdfHeight) {
+        position = heightLeft - pdfHeight
+        pdf.addPage()
+        pdf.addImage(imgData, 'PNG', 0, -position, imgScaledWidth, imgScaledHeight)
+        heightLeft -= pdfHeight
+      }
+
+      // PDF 다운로드
+      const fileName = `Lecture_Analysis_${lectureData.title.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`
+      pdf.save(fileName)
+    } catch (error) {
+      console.error('Error generating PDF:', error)
+      alert('PDF 생성 중 오류가 발생했습니다: ' + error.message)
+    } finally {
+      setIsGeneratingPDF(false)
+    }
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div ref={contentRef} className="min-h-screen bg-gray-50">
       {/* Header */}
       <header className="bg-white shadow-sm border-b">
         <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8">
@@ -145,10 +212,11 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
             </div>
             <button
               onClick={handleExportPDF}
-              className="flex items-center space-x-2 px-4 py-2 bg-primary-500 hover:bg-primary-600 text-white rounded-lg font-medium transition-colors"
+              disabled={isGeneratingPDF}
+              className="flex items-center space-x-2 px-4 py-2 bg-primary-500 hover:bg-primary-600 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Download className="w-4 h-4" />
-              <span>Export as PDF</span>
+              <span>{isGeneratingPDF ? 'Generating PDF...' : 'Export as PDF'}</span>
             </button>
           </div>
         </div>
