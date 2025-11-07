@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react'
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
+import WhisperRecorder from './components/WhisperRecorder'
+import { startLecture, createWebSocket } from './api'
 
 const SUPPORTED_EXTENSIONS = ['pdf', 'pptx', 'ppt']
 
@@ -46,9 +48,10 @@ function LectureNotesScreen() {
   const [recordingTime, setRecordingTime] = useState(0)
   const [currentSlide, setCurrentSlide] = useState(1)
   const [totalSlides, setTotalSlides] = useState(20)
-  const [studentNotifications, setStudentNotifications] = useState([
-    { id: 1, studentName: 'Anonymous Student', question: 'Can you explain that concept again?', isNew: true }
-  ])
+  const [studentNotifications, setStudentNotifications] = useState([])
+  const [lectureId, setLectureId] = useState(null)
+  const [lectureTitle, setLectureTitle] = useState('')
+  const [ws, setWs] = useState(null)
   const blobUrlRef = useRef(null)
   const presentationContainerRef = useRef(null)
   const docViewerRef = useRef(null)
@@ -95,6 +98,101 @@ function LectureNotesScreen() {
     document.addEventListener('fullscreenchange', handleFullscreenChange)
     return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
   }, [])
+
+  // WebSocket 연결 - 학생 질문 받기
+  useEffect(() => {
+    if (!lectureId || !isPresentationMode) return
+
+    let websocket = null
+    let isClosed = false
+
+    try {
+      websocket = createWebSocket(lectureId)
+
+      websocket.onopen = () => {
+        console.log('✅ WebSocket CONNECTED for lecture', lectureId)
+      }
+
+      websocket.onmessage = (event) => {
+        const data = JSON.parse(event.data)
+        console.log('📨 WebSocket message received:', data)
+
+        if (data.type === 'important_question' || data.type === 'new_question') {
+          console.log('🔔 QUESTION NOTIFICATION RECEIVED!')
+          
+          // 새로운 질문을 알림으로 추가
+          if (data.question) {
+            const newNotification = {
+              id: data.question.id || Date.now(),
+              studentName: data.question.student_name || 'Anonymous Student',
+              question: data.question.question_text || '',
+              isNew: true,
+              isFiltered: data.question.is_filtered || false
+            }
+            
+            setStudentNotifications(prev => {
+              // 이미 존재하는 질문이면 업데이트, 아니면 추가
+              const existingIndex = prev.findIndex(n => n.id === newNotification.id)
+              if (existingIndex >= 0) {
+                const updated = [...prev]
+                updated[existingIndex] = { ...newNotification, isNew: true }
+                return updated
+              }
+              return [newNotification, ...prev]
+            })
+
+            // 중요 질문이면 알림음 재생
+            if (data.type === 'important_question') {
+              playNotificationSound()
+            }
+          }
+        } else if (data.type === 'pong') {
+          console.log('💓 Heartbeat pong received')
+        }
+      }
+
+      websocket.onerror = (error) => {
+        if (!isClosed) {
+          console.warn('⚠️ WebSocket error:', error)
+        }
+      }
+
+      websocket.onclose = (event) => {
+        if (!isClosed) {
+          console.log('❌ WebSocket CLOSED')
+          setWs(null)
+        }
+      }
+
+      setWs(websocket)
+    } catch (error) {
+      console.error('Failed to create WebSocket:', error)
+    }
+
+    return () => {
+      isClosed = true
+      if (websocket && websocket.readyState === WebSocket.OPEN) {
+        console.log('🧹 Cleaning up WebSocket connection')
+        websocket.close()
+      }
+    }
+  }, [lectureId, isPresentationMode])
+
+  const playNotificationSound = () => {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)()
+    const oscillator = audioContext.createOscillator()
+    const gainNode = audioContext.createGain()
+    
+    oscillator.connect(gainNode)
+    gainNode.connect(audioContext.destination)
+    
+    oscillator.frequency.value = 800
+    oscillator.type = 'sine'
+    gainNode.gain.value = 0.1
+    
+    oscillator.start()
+    setTimeout(() => oscillator.stop(), 200)
+  }
 
   const handleSlideNavigation = (direction) => {
     if (direction === 'next' && currentSlide < totalSlides) {
@@ -147,14 +245,31 @@ function LectureNotesScreen() {
     }
 
     setErrorMessage('')
-    setIsPresentationMode(true)
-    await enterFullscreenIfPossible()
+    
+    // 강의 시작
+    try {
+      const title = lectureTitle.trim() || `Lecture - ${selectedFileMeta?.name || 'Untitled'}`
+      const lecture = await startLecture({
+        professor_id: 'prof_001',
+        title: title,
+        description: `Lecture notes: ${selectedFileMeta?.name || 'No file'}`
+      })
+      
+      setLectureId(lecture.id)
+      setLectureTitle(lecture.title)
+      setIsPresentationMode(true)
+      await enterFullscreenIfPossible()
+    } catch (error) {
+      console.error('Error starting lecture:', error)
+      setErrorMessage('Failed to start lecture. Please try again.')
+    }
   }
 
   const handleExitPresentation = async () => {
     setIsPresentationMode(false)
     setIsRecording(false)
     setRecordingTime(0)
+    // WebSocket은 useEffect cleanup에서 자동으로 닫힘
     try {
       if (document.fullscreenElement && document.exitFullscreen) {
         await document.exitFullscreen()
@@ -165,6 +280,10 @@ function LectureNotesScreen() {
   }
 
   const handleToggleRecording = () => {
+    if (!lectureId) {
+      setErrorMessage('Please start the lecture first.')
+      return
+    }
     setIsRecording(prev => !prev)
     if (!isRecording) {
       setRecordingTime(0)
@@ -333,19 +452,34 @@ function LectureNotesScreen() {
             {/* Right: Student Notifications */}
             <div className="pointer-events-auto">
               {studentNotifications.length > 0 && studentNotifications[0].isNew && (
-                <div className="bg-gray-900/90 backdrop-blur-sm rounded-xl p-4 min-w-[280px] max-w-[320px] border border-gray-700">
+                <div className={`bg-gray-900/90 backdrop-blur-sm rounded-xl p-4 min-w-[280px] max-w-[320px] border ${
+                  studentNotifications[0].isFiltered ? 'border-red-500' : 'border-gray-700'
+                }`}>
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center space-x-2">
                       <span className="text-white font-medium text-sm">
                         {studentNotifications[0].studentName}
                       </span>
                       <div className="flex items-center space-x-1">
-                        <div className="w-2 h-2 bg-green-500 rounded-full" />
-                        <span className="text-green-400 text-xs font-medium">New</span>
+                        <div className={`w-2 h-2 rounded-full ${
+                          studentNotifications[0].isFiltered ? 'bg-red-500' : 'bg-green-500'
+                        }`} />
+                        <span className={`text-xs font-medium ${
+                          studentNotifications[0].isFiltered ? 'text-red-400' : 'text-green-400'
+                        }`}>
+                          {studentNotifications[0].isFiltered ? 'Important' : 'New'}
+                        </span>
                       </div>
                     </div>
-                    <button className="text-gray-400 hover:text-gray-300">
-                      <MessageCircle className="w-4 h-4" />
+                    <button 
+                      onClick={() => {
+                        setStudentNotifications(prev => 
+                          prev.map((n, i) => i === 0 ? { ...n, isNew: false } : n)
+                        )
+                      }}
+                      className="text-gray-400 hover:text-gray-300"
+                    >
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
                   <p className="text-white text-sm leading-relaxed">
@@ -356,6 +490,15 @@ function LectureNotesScreen() {
             </div>
           </div>
         </div>
+
+        {/* WhisperRecorder - 녹음 기능 */}
+        {lectureId && (
+          <WhisperRecorder
+            lectureId={lectureId}
+            isRecording={isRecording}
+            onRecordingChange={setIsRecording}
+          />
+        )}
       </div>
     )
   }
@@ -464,6 +607,22 @@ function LectureNotesScreen() {
                         Clear
                       </button>
                     </div>
+                    
+                    {!lectureId && (
+                      <div className="mt-4">
+                        <label className="block text-xs font-medium text-slate-700 mb-2">
+                          Lecture Title (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={lectureTitle}
+                          onChange={(e) => setLectureTitle(e.target.value)}
+                          placeholder={`Default: ${selectedFileMeta.name}`}
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                        />
+                      </div>
+                    )}
+
                     <button
                       onClick={handleStartLecture}
                       className="mt-4 w-full inline-flex items-center justify-center px-4 py-2.5 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
