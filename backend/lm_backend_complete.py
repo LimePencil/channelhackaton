@@ -93,6 +93,35 @@ class Context(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class Quiz(Base):
+    """Model for storing generated quizzes."""
+    __tablename__ = "quizzes"
+    
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    topic = Column(String, nullable=False)
+    difficulty = Column(String, nullable=False)
+    total_questions = Column(String, nullable=False)
+    total_points = Column(String, nullable=False)
+    questions_json = Column(Text, nullable=False)  # JSON 형식으로 저장
+    course_id = Column(String, nullable=True)
+    created_by = Column(String, nullable=True)  # 교수 ID
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MatchedQuestionResponse(Base):
+    """Model for storing matched student questions with teacher responses."""
+    __tablename__ = "matched_question_responses"
+    
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    question_id = Column(String, nullable=False)  # Student question ID
+    question_text = Column(Text, nullable=False)
+    teacher_response = Column(Text, nullable=False)
+    similarity_score = Column(Float, nullable=False)
+    course_id = Column(String, nullable=True)
+    matched_at = Column(DateTime, default=datetime.utcnow)
+    status = Column(String, default="pending")  # pending, reviewed, applied
+
+
 # ============================================================================
 # Context Item Type
 # ============================================================================
@@ -922,6 +951,511 @@ When in doubt, send to professor. Be CONSERVATIVE - prefer sending to professor.
         }
     
     # ========================================================================
+    # Quiz Generation
+    # ========================================================================
+    
+    async def generate_quiz(
+        self,
+        topic: str,
+        num_questions: int = 5,
+        difficulty: str = "medium",
+        quiz_types: Optional[List[str]] = None,
+        course_id: Optional[str] = None,
+        use_context: bool = True,
+        save_to_db: bool = True,
+        created_by: Optional[str] = None
+    ) -> Dict:
+        """
+        교수가 제공한 주제로 퀴즈를 생성합니다.
+        
+        Args:
+            topic: 퀴즈 주제 (예: "머신러닝 기초", "딥러닝 신경망")
+            num_questions: 생성할 문제 개수 (기본값: 5)
+            difficulty: 난이도 ("easy", "medium", "hard")
+            quiz_types: 문제 유형 리스트 (기본값: ["multiple_choice", "true_false", "short_answer"])
+            course_id: 코스 ID (컨텍스트 필터링용)
+            use_context: DB 컨텍스트 사용 여부
+            save_to_db: DB에 저장 여부 (기본값: True)
+            created_by: 퀴즈 생성자 (교수 ID)
+        
+        Returns:
+            Dict with quiz_id, questions, and metadata
+        """
+        if not self.client:
+            return {
+                "error": "OpenAI API가 설정되지 않았습니다.",
+                "quiz_id": None,
+                "questions": []
+            }
+        
+        # 기본 퀴즈 유형
+        if quiz_types is None:
+            quiz_types = ["multiple_choice", "true_false", "short_answer"]
+        
+        # 컨텍스트 가져오기 (선택사항)
+        context_str = ""
+        if use_context and EMBEDDING_AVAILABLE and self.embedding_model:
+            try:
+                context_items = await self.get_context(topic, course_id)
+                if context_items:
+                    context_parts = [ctx.content for ctx in context_items[:3]]
+                    context_str = "\n\n".join(context_parts)
+            except Exception:
+                pass  # 컨텍스트 없이도 진행
+        
+        # 한국어/영어 감지
+        is_korean = any('\uac00' <= char <= '\ud7a3' for char in topic)
+        
+        # 난이도별 점수 설정
+        points_map = {
+            "easy": 5,
+            "medium": 10,
+            "hard": 15
+        }
+        points_per_question = points_map.get(difficulty, 10)
+        
+        # 프롬프트 생성
+        if is_korean:
+            system_prompt = f"""당신은 교육 전문가이자 퀴즈 제작자입니다.
+주어진 주제에 대해 학생들의 이해도를 평가할 수 있는 {difficulty} 난이도의 퀴즈를 생성하세요.
+
+퀴즈 유형:
+- multiple_choice: 4개의 선택지가 있는 객관식
+- true_false: 참/거짓 문제
+- short_answer: 단답형 문제
+
+각 문제는 다음 형식의 JSON으로 작성하세요:
+{{
+  "questions": [
+    {{
+      "question": "문제 내용",
+      "type": "multiple_choice",
+      "options": ["선택지1", "선택지2", "선택지3", "선택지4"],
+      "correct_answer": "정답 (객관식: 선택지 내용, 참거짓: true/false, 단답형: 정답 텍스트)",
+      "explanation": "정답 해설 (왜 이것이 정답인지 설명)",
+      "difficulty": "{difficulty}"
+    }}
+  ]
+}}
+
+주의사항:
+- 문제는 명확하고 구체적이어야 합니다
+- 객관식은 정확히 4개의 선택지를 제공하세요
+- 정답 해설은 학습에 도움이 되도록 상세히 작성하세요
+- {num_questions}개의 문제를 생성하세요
+- 다양한 유형을 골고루 섞어주세요"""
+
+            if context_str:
+                user_prompt = f"""주제: {topic}
+
+참고 자료:
+{context_str}
+
+---
+위 참고 자료를 바탕으로 '{topic}' 주제에 대한 퀴즈 {num_questions}개를 생성해주세요.
+난이도: {difficulty}
+사용할 문제 유형: {', '.join(quiz_types)}"""
+            else:
+                user_prompt = f"""주제: {topic}
+
+'{topic}' 주제에 대한 퀴즈 {num_questions}개를 생성해주세요.
+난이도: {difficulty}
+사용할 문제 유형: {', '.join(quiz_types)}"""
+        else:
+            system_prompt = f"""You are an educational expert and quiz creator.
+Generate a {difficulty} difficulty quiz on the given topic to assess students' understanding.
+
+Quiz types:
+- multiple_choice: 4 options
+- true_false: True/False questions
+- short_answer: Short answer questions
+
+Format each question as JSON:
+{{
+  "questions": [
+    {{
+      "question": "Question text",
+      "type": "multiple_choice",
+      "options": ["Option1", "Option2", "Option3", "Option4"],
+      "correct_answer": "Correct answer (for multiple_choice: option text, true_false: true/false, short_answer: answer text)",
+      "explanation": "Explanation of why this is correct",
+      "difficulty": "{difficulty}"
+    }}
+  ]
+}}
+
+Guidelines:
+- Questions should be clear and specific
+- Multiple choice must have exactly 4 options
+- Explanations should be detailed and educational
+- Generate {num_questions} questions
+- Mix different types evenly"""
+
+            if context_str:
+                user_prompt = f"""Topic: {topic}
+
+Reference material:
+{context_str}
+
+---
+Based on the reference material above, generate {num_questions} quiz questions on '{topic}'.
+Difficulty: {difficulty}
+Question types to use: {', '.join(quiz_types)}"""
+            else:
+                user_prompt = f"""Topic: {topic}
+
+Generate {num_questions} quiz questions on '{topic}'.
+Difficulty: {difficulty}
+Question types to use: {', '.join(quiz_types)}"""
+        
+        try:
+            # LLM 호출
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt}
+                ],
+                temperature=0.7,
+                max_tokens=2000,
+                response_format={"type": "json_object"} if "gpt-4" in self.model.lower() or "gpt-3.5" in self.model.lower() else None
+            )
+            
+            # JSON 파싱
+            result = json.loads(response.choices[0].message.content.strip())
+            questions = result.get("questions", [])
+            
+            # 각 문제에 ID와 점수 추가
+            for i, q in enumerate(questions):
+                q["question_id"] = str(uuid.uuid4())
+                q["points"] = points_per_question
+                # 난이도가 없으면 추가
+                if "difficulty" not in q:
+                    q["difficulty"] = difficulty
+            
+            # 퀴즈 메타데이터 생성
+            quiz_id = str(uuid.uuid4())
+            quiz_data = {
+                "quiz_id": quiz_id,
+                "topic": topic,
+                "questions": questions,
+                "total_questions": len(questions),
+                "total_points": len(questions) * points_per_question,
+                "difficulty": difficulty,
+                "created_at": datetime.utcnow().isoformat(),
+                "course_id": course_id,
+                "created_by": created_by
+            }
+            
+            # DB에 저장
+            if save_to_db:
+                try:
+                    db = self.get_db_session()
+                    quiz_record = Quiz(
+                        id=quiz_id,
+                        topic=topic,
+                        difficulty=difficulty,
+                        total_questions=str(len(questions)),
+                        total_points=str(len(questions) * points_per_question),
+                        questions_json=json.dumps(questions, ensure_ascii=False),
+                        course_id=course_id,
+                        created_by=created_by,
+                        created_at=datetime.utcnow()
+                    )
+                    db.add(quiz_record)
+                    db.commit()
+                    quiz_data["saved_to_db"] = True
+                except Exception as e:
+                    quiz_data["saved_to_db"] = False
+                    quiz_data["save_error"] = str(e)
+                    if db:
+                        db.rollback()
+                finally:
+                    if db:
+                        db.close()
+            else:
+                quiz_data["saved_to_db"] = False
+            
+            return quiz_data
+            
+        except json.JSONDecodeError as e:
+            return {
+                "error": f"퀴즈 생성 중 JSON 파싱 오류: {str(e)}",
+                "quiz_id": None,
+                "questions": [],
+                "topic": topic
+            }
+        except Exception as e:
+            return {
+                "error": f"퀴즈 생성 중 오류 발생: {str(e)}",
+                "quiz_id": None,
+                "questions": [],
+                "topic": topic
+            }
+    
+    def get_quiz_by_id(self, quiz_id: str) -> Optional[Dict]:
+        """
+        퀴즈 ID로 저장된 퀴즈를 조회합니다.
+        """
+        db = self.get_db_session()
+        try:
+            quiz = db.query(Quiz).filter(Quiz.id == quiz_id).first()
+            
+            if not quiz:
+                return None
+            
+            return {
+                "quiz_id": quiz.id,
+                "topic": quiz.topic,
+                "difficulty": quiz.difficulty,
+                "total_questions": int(quiz.total_questions),
+                "total_points": int(quiz.total_points),
+                "questions": json.loads(quiz.questions_json),
+                "course_id": quiz.course_id,
+                "created_by": quiz.created_by,
+                "created_at": quiz.created_at.isoformat() if quiz.created_at else None
+            }
+        finally:
+            db.close()
+    
+    def get_all_quizzes(
+        self,
+        course_id: Optional[str] = None,
+        created_by: Optional[str] = None,
+        limit: int = 50
+    ) -> List[Dict]:
+        """
+        저장된 모든 퀴즈를 조회합니다.
+        """
+        db = self.get_db_session()
+        try:
+            query = db.query(Quiz)
+            
+            if course_id:
+                query = query.filter(Quiz.course_id == course_id)
+            
+            if created_by:
+                query = query.filter(Quiz.created_by == created_by)
+            
+            quizzes = query.order_by(Quiz.created_at.desc()).limit(limit).all()
+            
+            result = []
+            for quiz in quizzes:
+                result.append({
+                    "quiz_id": quiz.id,
+                    "topic": quiz.topic,
+                    "difficulty": quiz.difficulty,
+                    "total_questions": int(quiz.total_questions),
+                    "total_points": int(quiz.total_points),
+                    "course_id": quiz.course_id,
+                    "created_by": quiz.created_by,
+                    "created_at": quiz.created_at.isoformat() if quiz.created_at else None
+                })
+            
+            return result
+        finally:
+            db.close()
+    
+    # ========================================================================
+    # Question-Response Matching (NEW)
+    # ========================================================================
+    
+    async def match_and_save_question_response(
+        self,
+        teacher_response: str,
+        course_id: Optional[str] = None,
+        max_matches: int = 10,
+        similarity_threshold: float = 0.6,
+        auto_save: bool = True
+    ) -> Dict:
+        """
+        교수의 답변과 매칭되는 학생 질문을 찾아 저장합니다.
+        
+        Args:
+            teacher_response: 교수가 작성한 답변 내용
+            course_id: 코스 ID
+            max_matches: 최대 매칭 개수
+            similarity_threshold: 유사도 임계값 (0.0-1.0)
+            auto_save: 자동으로 DB에 저장할지 여부
+        
+        Returns:
+            Dict with matched questions and saved records
+        """
+        if not EMBEDDING_AVAILABLE or not self.embedding_model:
+            return {
+                "error": "임베딩 모델을 사용할 수 없습니다.",
+                "matched_questions": [],
+                "saved_count": 0
+            }
+        
+        db = self.get_db_session()
+        try:
+            # 교수 답변 임베딩
+            response_embedding = self.embedding_model.encode([teacher_response])[0]
+            
+            # 미답변 질문 가져오기
+            query = db.query(Question).filter(Question.status.in_(["meaningful", "needs_professor"]))
+            
+            if course_id:
+                query = query.filter(Question.course_id == course_id)
+            
+            # 이미 답변이 없는 질문만
+            questions = query.order_by(Question.created_at.desc()).limit(100).all()
+            
+            # 유사도 계산
+            matches = []
+            for question in questions:
+                # 이미 답변이 있는지 확인
+                has_answer = db.query(Answer).filter(Answer.question_id == question.id).count() > 0
+                if has_answer:
+                    continue
+                
+                question_embedding = self.embedding_model.encode([question.question_text])[0]
+                similarity = np.dot(response_embedding, question_embedding) / (
+                    np.linalg.norm(response_embedding) * np.linalg.norm(question_embedding)
+                )
+                
+                if similarity >= similarity_threshold:
+                    matches.append({
+                        "question_id": question.id,
+                        "question_text": question.question_text,
+                        "similarity_score": float(similarity),
+                        "user_id": question.user_id,
+                        "course_id": question.course_id,
+                        "created_at": question.created_at.isoformat() if question.created_at else None
+                    })
+            
+            # 유사도 순으로 정렬
+            matches.sort(key=lambda x: x["similarity_score"], reverse=True)
+            top_matches = matches[:max_matches]
+            
+            # DB에 저장 (auto_save가 True인 경우)
+            saved_records = []
+            if auto_save:
+                for match in top_matches:
+                    try:
+                        matched_record = MatchedQuestionResponse(
+                            id=str(uuid.uuid4()),
+                            question_id=match["question_id"],
+                            question_text=match["question_text"],
+                            teacher_response=teacher_response,
+                            similarity_score=match["similarity_score"],
+                            course_id=match.get("course_id"),
+                            matched_at=datetime.utcnow(),
+                            status="pending"
+                        )
+                        db.add(matched_record)
+                        saved_records.append({
+                            "match_id": matched_record.id,
+                            "question_id": match["question_id"],
+                            "similarity_score": match["similarity_score"]
+                        })
+                    except Exception as e:
+                        print(f"Error saving match: {e}")
+                        continue
+                
+                db.commit()
+            
+            return {
+                "teacher_response_preview": teacher_response[:100] + "..." if len(teacher_response) > 100 else teacher_response,
+                "matched_questions": top_matches,
+                "total_matched": len(top_matches),
+                "saved_count": len(saved_records),
+                "saved_records": saved_records if auto_save else [],
+                "similarity_threshold": similarity_threshold,
+                "timestamp": datetime.utcnow().isoformat()
+            }
+            
+        except Exception as e:
+            db.rollback()
+            return {
+                "error": f"매칭 중 오류 발생: {str(e)}",
+                "matched_questions": [],
+                "saved_count": 0
+            }
+        finally:
+            db.close()
+    
+    def get_matched_responses(
+        self,
+        course_id: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 50
+    ) -> List[Dict]:
+        """
+        저장된 매칭 레코드를 조회합니다.
+        
+        Args:
+            course_id: 코스 ID로 필터링
+            status: 상태로 필터링 (pending, reviewed, applied)
+            limit: 최대 조회 개수
+        
+        Returns:
+            List of matched records
+        """
+        db = self.get_db_session()
+        try:
+            query = db.query(MatchedQuestionResponse)
+            
+            if course_id:
+                query = query.filter(MatchedQuestionResponse.course_id == course_id)
+            
+            if status:
+                query = query.filter(MatchedQuestionResponse.status == status)
+            
+            records = query.order_by(MatchedQuestionResponse.matched_at.desc()).limit(limit).all()
+            
+            result = []
+            for record in records:
+                result.append({
+                    "match_id": record.id,
+                    "question_id": record.question_id,
+                    "question_text": record.question_text,
+                    "teacher_response": record.teacher_response,
+                    "similarity_score": record.similarity_score,
+                    "course_id": record.course_id,
+                    "status": record.status,
+                    "matched_at": record.matched_at.isoformat() if record.matched_at else None
+                })
+            
+            return result
+        finally:
+            db.close()
+    
+    def update_matched_response_status(
+        self,
+        match_id: str,
+        status: str
+    ) -> bool:
+        """
+        매칭 레코드의 상태를 업데이트합니다.
+        
+        Args:
+            match_id: 매칭 레코드 ID
+            status: 새로운 상태 (pending, reviewed, applied)
+        
+        Returns:
+            업데이트 성공 여부
+        """
+        db = self.get_db_session()
+        try:
+            record = db.query(MatchedQuestionResponse).filter(
+                MatchedQuestionResponse.id == match_id
+            ).first()
+            
+            if not record:
+                return False
+            
+            record.status = status
+            db.commit()
+            return True
+        except Exception:
+            db.rollback()
+            return False
+        finally:
+            db.close()
+    
+    # ========================================================================
     # Context Management
     # ========================================================================
     
@@ -1025,6 +1559,116 @@ async def example_usage():
     async for chunk in backend.process_question_streaming("딥러닝이란?"):
         print(chunk, end="", flush=True)
     print()
+    
+    # ========================================================================
+    # 새로운 기능 테스트
+    # ========================================================================
+    
+    # 1. 퀴즈 생성 테스트
+    print("\n\n=== 퀴즈 생성 (Quiz Generation) ===")
+    quiz = await backend.generate_quiz(
+        topic="머신러닝 기초",
+        num_questions=3,
+        difficulty="medium",
+        quiz_types=["multiple_choice", "true_false"],
+        course_id="CS101",
+        created_by="prof_kim"
+    )
+    
+    if "error" not in quiz:
+        print(f"✅ 퀴즈 생성 성공!")
+        print(f"퀴즈 ID: {quiz['quiz_id']}")
+        print(f"주제: {quiz['topic']}")
+        print(f"총 문제 수: {quiz['total_questions']}")
+        print(f"총 점수: {quiz['total_points']}")
+        print(f"DB 저장: {quiz.get('saved_to_db', False)}")
+        
+        print("\n생성된 문제:")
+        for i, q in enumerate(quiz['questions'], 1):
+            print(f"\n{i}. [{q['type']}] {q['question']}")
+            if q['type'] == 'multiple_choice' and 'options' in q:
+                for opt in q['options']:
+                    print(f"   - {opt}")
+            print(f"   정답: {q['correct_answer']}")
+            print(f"   해설: {q['explanation'][:50]}...")
+        
+        # 저장된 퀴즈 조회
+        print("\n\n=== 퀴즈 조회 ===")
+        saved_quiz = backend.get_quiz_by_id(quiz['quiz_id'])
+        if saved_quiz:
+            print(f"✅ 퀴즈 조회 성공!")
+            print(f"   주제: {saved_quiz['topic']}")
+            print(f"   문제 수: {saved_quiz['total_questions']}개")
+    else:
+        print(f"❌ 퀴즈 생성 오류: {quiz['error']}")
+    
+    # 2. 질문-답변 매칭 테스트
+    print("\n\n=== 질문-답변 매칭 (Question-Response Matching) ===")
+    
+    # 먼저 테스트용 질문을 추가
+    test_question_id = str(uuid.uuid4())
+    db = backend.get_db_session()
+    try:
+        test_q = Question(
+            id=test_question_id,
+            question_text="과제 제출 기한이 언제인가요?",
+            user_id="student_001",
+            course_id="CS101",
+            status="needs_professor",
+            created_at=datetime.utcnow()
+        )
+        db.add(test_q)
+        db.commit()
+        print("✅ 테스트 질문 추가됨")
+    except Exception as e:
+        print(f"테스트 질문 추가 실패: {e}")
+        db.rollback()
+    finally:
+        db.close()
+    
+    # 교수 답변과 매칭
+    teacher_response = "과제 제출 기한은 다음주 금요일 오후 11시 59분까지입니다. 늦지 않게 제출하세요."
+    
+    match_result = await backend.match_and_save_question_response(
+        teacher_response=teacher_response,
+        course_id="CS101",
+        max_matches=5,
+        similarity_threshold=0.5,
+        auto_save=True
+    )
+    
+    if "error" not in match_result:
+        print(f"✅ 매칭 성공!")
+        print(f"교수 답변: {match_result['teacher_response_preview']}")
+        print(f"매칭된 질문: {match_result['total_matched']}개")
+        print(f"DB 저장: {match_result['saved_count']}개")
+        
+        if match_result['matched_questions']:
+            print("\n매칭된 질문들:")
+            for i, q in enumerate(match_result['matched_questions'], 1):
+                print(f"\n{i}. [유사도: {q['similarity_score']:.3f}]")
+                print(f"   질문: {q['question_text']}")
+                print(f"   학생 ID: {q['user_id']}")
+        
+        # 저장된 매칭 조회
+        print("\n\n=== 저장된 매칭 조회 ===")
+        saved_matches = backend.get_matched_responses(course_id="CS101", status="pending")
+        print(f"저장된 매칭 레코드: {len(saved_matches)}개")
+        for i, match in enumerate(saved_matches[:3], 1):
+            print(f"\n{i}. 매칭 ID: {match['match_id'][:8]}...")
+            print(f"   질문: {match['question_text'][:50]}...")
+            print(f"   답변: {match['teacher_response'][:50]}...")
+            print(f"   유사도: {match['similarity_score']:.3f}")
+            print(f"   상태: {match['status']}")
+    else:
+        print(f"❌ 매칭 오류: {match_result['error']}")
+    
+    # 전체 퀴즈 목록 조회
+    print("\n\n=== 전체 퀴즈 목록 ===")
+    all_quizzes = backend.get_all_quizzes(course_id="CS101", limit=5)
+    print(f"저장된 퀴즈: {len(all_quizzes)}개")
+    for i, q in enumerate(all_quizzes, 1):
+        print(f"{i}. [{q['difficulty']}] {q['topic']} ({q['total_questions']}문제, {q['total_points']}점)")
 
 
 if __name__ == "__main__":
