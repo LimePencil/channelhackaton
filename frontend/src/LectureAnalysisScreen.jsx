@@ -279,10 +279,11 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
                 dataKey="questions"
                 stroke="none"
                 dot={(props) => {
-                  const { cx, cy, payload } = props
+                  const { cx, cy, payload, index } = props
                   if (!payload || payload.questions === null) return null
                   return (
                     <circle
+                      key={`dot-${index}-${payload.time}`}
                       cx={cx}
                       cy={cy}
                       r={5}

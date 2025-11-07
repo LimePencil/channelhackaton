@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, Request
 from sqlalchemy.orm import Session
+from sqlalchemy import text
 from typing import List, Optional
 from datetime import datetime
 from pydantic import BaseModel
@@ -281,4 +282,244 @@ async def list_lectures(db: Session = Depends(get_db)):
     """List all lectures"""
     lectures = db.query(Lecture).order_by(Lecture.start_time.desc()).all()
     return lectures
+
+
+@router.post("/demo/create")
+async def create_demo_lecture(db: Session = Depends(get_db)):
+    """
+    Create a demo lecture (ID 999) using dummy_lec.txt
+    Each line corresponds to 10 seconds of lecture time
+    """
+    import os
+    
+    try:
+        # Read dummy lecture text
+        dummy_file = os.path.join(os.path.dirname(__file__), "..", "..", "..", "dummy_lec.txt")
+        
+        if not os.path.exists(dummy_file):
+            raise HTTPException(status_code=404, detail="dummy_lec.txt not found")
+        
+        with open(dummy_file, 'r', encoding='utf-8') as f:
+            lines = f.readlines()
+        
+        # Check if lecture 999 already exists
+        demo_lecture = db.query(Lecture).filter(Lecture.id == 999).first()
+        
+        if demo_lecture:
+            # Delete existing transcriptions and questions (will cascade)
+            db.query(Transcription).filter(Transcription.lecture_id == 999).delete()
+            db.query(Question).filter(Question.lecture_id == 999).delete()
+            db.commit()
+            logger.info(f"🗑️ Cleared existing data for demo lecture 999")
+        else:
+            # Delete any lectures with id >= 999 or professor_id="demo_professor" (cleanup)
+            demo_lectures_to_delete = db.query(Lecture).filter(
+                (Lecture.professor_id == "demo_professor") | (Lecture.id >= 999)
+            ).all()
+            
+            for lecture in demo_lectures_to_delete:
+                db.delete(lecture)
+                logger.info(f"🗑️ Deleted lecture {lecture.id}")
+            
+            db.commit()
+            
+            # Create new demo lecture with ID 999 using raw SQL insert
+            db.execute(text("""
+                INSERT INTO lectures (id, professor_id, title, description, start_time, end_time, status, materials)
+                VALUES (999, 'demo_professor', 'Demo Lecture: Brain-Inspired AI (뇌 기반 인공지능)', 
+                        'Demo lecture about brain-inspired artificial intelligence and neuroscience. This lecture discusses how biological neural networks differ from artificial ones and explores future directions in AI research.',
+                        '2024-01-15 14:00:00', '2024-01-15 15:56:40', 'ENDED', 
+                        'Brain-Inspired AI, Neural Networks, Reinforcement Learning, Neuroscience')
+            """))
+            db.commit()
+            
+            # Fetch the created lecture
+            demo_lecture = db.query(Lecture).filter(Lecture.id == 999).first()
+            
+            if not demo_lecture:
+                raise HTTPException(status_code=500, detail="Failed to create demo lecture with ID 999")
+            
+            logger.info(f"✅ Created new demo lecture 999")
+        
+        # Create transcriptions - each line = 10 seconds
+        transcription_count = 0
+        logger.info(f"📝 Creating transcriptions from {len(lines)} lines...")
+        
+        for i, line in enumerate(lines):
+            line_text = line.strip()
+            if not line_text:  # Skip empty lines
+                continue
+            
+            start_time = i * 10.0  # Each line is 10 seconds
+            end_time = (i + 1) * 10.0
+            
+            transcription = Transcription(
+                lecture_id=999,
+                text=line_text,
+                start_time=start_time,
+                end_time=end_time,
+                timestamp=demo_lecture.start_time
+            )
+            db.add(transcription)
+            transcription_count += 1
+        
+        db.commit()
+        
+        # Verify transcriptions were created
+        actual_count = db.query(Transcription).filter(Transcription.lecture_id == 999).count()
+        logger.info(f"✅ Created demo lecture 999 with {transcription_count} transcriptions")
+        logger.info(f"✅ Verified {actual_count} transcriptions in database")
+        
+        return {
+            "status": "success",
+            "lecture_id": 999,
+            "title": demo_lecture.title,
+            "transcriptions_created": actual_count,
+            "total_lines_processed": len(lines),
+            "duration_seconds": actual_count * 10,
+            "duration_minutes": (actual_count * 10) / 60,
+            "message": f"Demo lecture created successfully with {actual_count} transcriptions"
+        }
+        
+    except Exception as e:
+        db.rollback()
+        logger.error(f"❌ Error creating demo lecture: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to create demo lecture: {str(e)}")
+
+
+@router.delete("/demo/delete")
+async def delete_demo_lecture(db: Session = Depends(get_db)):
+    """
+    Completely delete demo lecture (ID 999) and all related data
+    Uses raw SQL to avoid enum validation issues
+    """
+    try:
+        # Count related data before deletion
+        transcription_count = db.query(Transcription).filter(Transcription.lecture_id == 999).count()
+        question_count = db.query(Question).filter(Question.lecture_id == 999).count()
+        
+        # Delete using raw SQL to avoid enum validation
+        # First delete related data (foreign key constraints)
+        db.execute(text("DELETE FROM answers WHERE question_id IN (SELECT id FROM questions WHERE lecture_id = 999)"))
+        db.execute(text("DELETE FROM questions WHERE lecture_id = 999"))
+        db.execute(text("DELETE FROM transcriptions WHERE lecture_id = 999"))
+        db.execute(text("DELETE FROM quizzes WHERE lecture_id = 999"))
+        
+        # Finally delete the lecture itself
+        result = db.execute(text("DELETE FROM lectures WHERE id = 999"))
+        db.commit()
+        
+        deleted = result.rowcount > 0
+        
+        logger.info(f"🗑️ Deleted demo lecture 999 with {transcription_count} transcriptions and {question_count} questions")
+        
+        return {
+            "status": "success",
+            "lecture_id": 999,
+            "deleted": deleted,
+            "transcriptions_deleted": transcription_count,
+            "questions_deleted": question_count,
+            "message": "Demo lecture completely deleted" if deleted else "Demo lecture did not exist"
+        }
+        
+    except Exception as e:
+        db.rollback()
+        logger.error(f"❌ Error deleting demo lecture: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to delete demo lecture: {str(e)}")
+
+
+@router.delete("/demo/reset-questions")
+async def reset_demo_questions(db: Session = Depends(get_db)):
+    """
+    Reset all questions for demo lecture (ID 999)
+    This deletes all questions and their answers
+    """
+    try:
+        # Check if demo lecture exists
+        demo_lecture = db.query(Lecture).filter(Lecture.id == 999).first()
+        if not demo_lecture:
+            raise HTTPException(status_code=404, detail="Demo lecture not found. Create it first using POST /demo/create")
+        
+        # Count existing questions
+        question_count = db.query(Question).filter(Question.lecture_id == 999).count()
+        
+        # Delete all questions for lecture 999 (answers will cascade delete)
+        db.query(Question).filter(Question.lecture_id == 999).delete()
+        db.commit()
+        
+        logger.info(f"🗑️ Reset demo lecture: deleted {question_count} questions")
+        
+        return {
+            "status": "success",
+            "lecture_id": 999,
+            "questions_deleted": question_count,
+            "message": f"Successfully deleted {question_count} questions from demo lecture"
+        }
+        
+    except Exception as e:
+        db.rollback()
+        logger.error(f"❌ Error resetting demo questions: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to reset questions: {str(e)}")
+
+
+@router.post("/demo/activate")
+async def activate_demo_lecture(db: Session = Depends(get_db)):
+    """
+    Activate demo lecture (ID 999) - change status to ACTIVE
+    """
+    try:
+        # Use raw SQL to avoid enum issues
+        result = db.execute(text("UPDATE lectures SET status = 'ACTIVE' WHERE id = 999"))
+        db.commit()
+        
+        if result.rowcount > 0:
+            logger.info("✅ Demo lecture 999 activated (status -> ACTIVE)")
+            return {
+                "status": "success",
+                "lecture_id": 999,
+                "new_status": "ACTIVE",
+                "message": "Demo lecture activated successfully"
+            }
+        else:
+            raise HTTPException(status_code=404, detail="Demo lecture not found")
+        
+    except Exception as e:
+        db.rollback()
+        logger.error(f"❌ Error activating demo lecture: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to activate demo lecture: {str(e)}")
+
+
+@router.get("/demo/status")
+async def get_demo_status(db: Session = Depends(get_db)):
+    """
+    Get status of demo lecture (ID 999)
+    Shows if it exists, transcription count, question count
+    """
+    try:
+        demo_lecture = db.query(Lecture).filter(Lecture.id == 999).first()
+        
+        if not demo_lecture:
+            return {
+                "exists": False,
+                "message": "Demo lecture not found. Create it using POST /lectures/demo/create"
+            }
+        
+        transcription_count = db.query(Transcription).filter(Transcription.lecture_id == 999).count()
+        question_count = db.query(Question).filter(Question.lecture_id == 999).count()
+        
+        return {
+            "exists": True,
+            "lecture_id": 999,
+            "title": demo_lecture.title,
+            "status": demo_lecture.status.value,
+            "start_time": demo_lecture.start_time.isoformat(),
+            "end_time": demo_lecture.end_time.isoformat() if demo_lecture.end_time else None,
+            "transcriptions": transcription_count,
+            "questions": question_count,
+            "professor_id": demo_lecture.professor_id
+        }
+        
+    except Exception as e:
+        logger.error(f"❌ Error getting demo status: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to get demo status: {str(e)}")
 

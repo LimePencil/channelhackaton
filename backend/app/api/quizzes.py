@@ -5,9 +5,40 @@ from pydantic import BaseModel, Field
 from app.database import get_db
 from app.models.quiz import Quiz
 from app.models.lecture import Lecture
+from app.models.transcription import Transcription
 import logging
+import os
+
+# Import LMBackend for AI quiz generation
+try:
+    from backend.lm_backend_complete import LMBackend
+    LM_BACKEND_AVAILABLE = True
+except ImportError:
+    try:
+        from lm_backend_complete import LMBackend
+        LM_BACKEND_AVAILABLE = True
+    except ImportError:
+        LM_BACKEND_AVAILABLE = False
+        LMBackend = None
 
 logger = logging.getLogger(__name__)
+
+# Initialize LMBackend instance (lazy loading)
+_lm_backend = None
+
+def get_lm_backend():
+    global _lm_backend
+    if _lm_backend is None and LM_BACKEND_AVAILABLE:
+        try:
+            _lm_backend = LMBackend(
+                database_url=os.getenv("DATABASE_URL"),
+                openai_api_key=os.getenv("OPENAI_API_KEY")
+            )
+            logger.info("✅ LMBackend initialized for quiz generation")
+        except Exception as e:
+            logger.error(f"❌ Failed to initialize LMBackend: {e}")
+            return None
+    return _lm_backend
 
 router = APIRouter()
 
@@ -88,39 +119,128 @@ async def get_quiz(quiz_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/generate", response_model=QuizResponse)
-async def generate_quiz(lecture_id: int, db: Session = Depends(get_db)):
+async def generate_quiz(
+    lecture_id: int,
+    difficulty: str = "medium",
+    db: Session = Depends(get_db)
+):
     """
-    Generate a quiz for a lecture using AI.
+    Generate a single quiz question for a lecture using AI based on lecture transcriptions.
     
-    This is currently a dummy implementation.
-    The actual AI generation logic will be implemented later.
+    Args:
+        lecture_id: ID of the lecture to generate quiz for
+        difficulty: Quiz difficulty - "easy", "medium", or "hard" (default: "medium")
+    
+    Returns:
+        A single generated quiz (multiple choice format)
     """
     # Check if lecture exists
     lecture = db.query(Lecture).filter(Lecture.id == lecture_id).first()
     if not lecture:
         raise HTTPException(status_code=404, detail="Lecture not found")
     
-    # TODO: Implement actual quiz generation logic using AI
-    # For now, return a dummy quiz
-    logger.info(f"📝 Generating dummy quiz for lecture {lecture_id}")
+    # Check if LMBackend is available
+    lm_backend = get_lm_backend()
+    if not lm_backend:
+        raise HTTPException(
+            status_code=503,
+            detail="AI quiz generation service is not available. Please check OpenAI API key configuration."
+        )
     
-    dummy_quiz = Quiz(
-        lecture_id=lecture_id,
-        question="This is a dummy quiz question. What is the main topic of this lecture?",
-        choice_a="Topic A",
-        choice_b="Topic B",
-        choice_c="Topic C",
-        choice_d="Topic D",
-        correct_answer="A"
-    )
+    logger.info(f"🤖 Generating 1 AI quiz for lecture {lecture_id} (difficulty: {difficulty})")
     
-    db.add(dummy_quiz)
-    db.commit()
-    db.refresh(dummy_quiz)
-    
-    logger.info(f"✅ Dummy quiz created with ID {dummy_quiz.id}")
-    
-    return dummy_quiz
+    try:
+        # Get lecture transcriptions to use as context
+        transcriptions = db.query(Transcription).filter(
+            Transcription.lecture_id == lecture_id
+        ).order_by(Transcription.start_time).all()
+        
+        if not transcriptions:
+            raise HTTPException(
+                status_code=400,
+                detail="No transcriptions found for this lecture. Cannot generate quiz without lecture content."
+            )
+        
+        # Combine transcriptions to create context
+        transcription_text = " ".join([t.text for t in transcriptions[:50]])  # Use first 50 transcriptions
+        topic = lecture.title or f"Lecture {lecture_id}"
+        
+        # Generate quiz using LMBackend (only 1 question)
+        quiz_result = await lm_backend.generate_quiz(
+            topic=topic + "\n\nLecture Content:\n" + transcription_text[:2000],  # Limit context size
+            num_questions=1,  # Only generate 1 question
+            difficulty=difficulty,
+            quiz_types=["multiple_choice"],  # Only generate multiple choice for current model
+            course_id=str(lecture_id),
+            use_context=False,  # We're providing context directly in topic
+            save_to_db=False,  # We'll save to our own DB
+            created_by="system"
+        )
+        
+        if "error" in quiz_result:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to generate quiz: {quiz_result['error']}"
+            )
+        
+        generated_questions = quiz_result.get("questions", [])
+        if not generated_questions:
+            raise HTTPException(
+                status_code=500,
+                detail="AI did not generate any questions"
+            )
+        
+        # Get the first (and only) question
+        q_data = generated_questions[0]
+        
+        if q_data.get("type") != "multiple_choice" or "options" not in q_data:
+            raise HTTPException(
+                status_code=500,
+                detail="Generated question is not in multiple choice format"
+            )
+        
+        options = q_data["options"]
+        
+        # Ensure we have exactly 4 options
+        while len(options) < 4:
+            options.append(f"Option {len(options) + 1}")
+        
+        # Find correct answer letter
+        correct_answer_text = q_data.get("correct_answer", "")
+        correct_letter = "A"
+        for idx, opt in enumerate(options[:4]):
+            if opt == correct_answer_text:
+                correct_letter = chr(65 + idx)  # A, B, C, D
+                break
+        
+        # Create quiz in our database
+        new_quiz = Quiz(
+            lecture_id=lecture_id,
+            question=q_data["question"],
+            choice_a=options[0] if len(options) > 0 else "Option A",
+            choice_b=options[1] if len(options) > 1 else "Option B",
+            choice_c=options[2] if len(options) > 2 else "Option C",
+            choice_d=options[3] if len(options) > 3 else "Option D",
+            correct_answer=correct_letter
+        )
+        
+        db.add(new_quiz)
+        db.commit()
+        db.refresh(new_quiz)
+        
+        logger.info(f"✅ Successfully generated 1 AI quiz (ID: {new_quiz.id}) for lecture {lecture_id}")
+        
+        return new_quiz
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Error generating quiz: {str(e)}")
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to generate quiz: {str(e)}"
+        )
 
 
 @router.post("/", response_model=QuizResponse)

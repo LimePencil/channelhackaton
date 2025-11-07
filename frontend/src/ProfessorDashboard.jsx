@@ -1,6 +1,9 @@
-import { useState, useMemo } from 'react'
-import { LayoutDashboard, Megaphone, Settings, User, X, LogOut } from 'lucide-react'
+import { useState, useEffect, useMemo } from 'react'
+import { LayoutDashboard, Megaphone, Settings, User, X, Sparkles, RefreshCw, LogOut } from 'lucide-react'
+import axios from 'axios'
 import logo from './logo.png'
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 // 하드코딩된 강의 데이터 (컴포넌트 외부로 이동하여 재생성 방지)
 const courses = [
@@ -44,6 +47,10 @@ const courses = [
 
 function ProfessorDashboard({ onStartClass }) {
   const [activePage, setActivePage] = useState('dashboard') // 'dashboard' | 'announcements'
+  const [demoStatus, setDemoStatus] = useState({ exists: false, loading: true })
+  const [creatingDemo, setCreatingDemo] = useState(false)
+  const [resettingDemo, setResettingDemo] = useState(false)
+  const [reloadingDemo, setReloadingDemo] = useState(false)
   const [showProfileModal, setShowProfileModal] = useState(false)
 
   // 각 course의 패턴 데이터를 고정하기 위한 useMemo
@@ -157,6 +164,91 @@ function ProfessorDashboard({ onStartClass }) {
       month: 'long',
       day: 'numeric'
     })
+  }
+
+  // Check demo lecture status on mount
+  useEffect(() => {
+    checkDemoStatus()
+  }, [])
+
+  const checkDemoStatus = async () => {
+    try {
+      const response = await axios.get(`${API_URL}/api/lectures/demo/status`)
+      setDemoStatus({ ...response.data, loading: false })
+    } catch (error) {
+      console.error('Error checking demo status:', error)
+      setDemoStatus({ exists: false, loading: false, error: true })
+    }
+  }
+
+  const createDemoLecture = async () => {
+    setCreatingDemo(true)
+    try {
+      const response = await axios.post(`${API_URL}/api/lectures/demo/create`)
+      console.log('✅ Demo lecture created:', response.data)
+      await checkDemoStatus()
+      alert(`Demo lecture created successfully!\n${response.data.transcriptions_created} transcriptions created\nDuration: ${Math.round(response.data.duration_minutes)} minutes`)
+    } catch (error) {
+      console.error('Error creating demo lecture:', error)
+      alert('Failed to create demo lecture: ' + (error.response?.data?.detail || error.message))
+    } finally {
+      setCreatingDemo(false)
+    }
+  }
+
+  const resetDemoQuestions = async () => {
+    if (!confirm('Are you sure you want to reset all questions for the demo lecture?')) {
+      return
+    }
+
+    setResettingDemo(true)
+    try {
+      const response = await axios.delete(`${API_URL}/api/lectures/demo/reset-questions`)
+      console.log('✅ Demo questions reset:', response.data)
+      await checkDemoStatus()
+      alert(`Successfully reset demo lecture!\n${response.data.questions_deleted} questions deleted`)
+    } catch (error) {
+      console.error('Error resetting demo:', error)
+      alert('Failed to reset demo: ' + (error.response?.data?.detail || error.message))
+    } finally {
+      setResettingDemo(false)
+    }
+  }
+
+  const reloadDemoFresh = async () => {
+    if (!confirm('This will DELETE lecture 999 and reload fresh from dummy_lec.txt.\nAre you sure?')) {
+      return
+    }
+
+    setReloadingDemo(true)
+    try {
+      // Delete the demo lecture first
+      await axios.delete(`${API_URL}/api/lectures/demo/delete`)
+      console.log('🗑️ Demo lecture deleted')
+
+      // Create fresh from txt
+      const response = await axios.post(`${API_URL}/api/lectures/demo/create`)
+      console.log('✅ Demo lecture reloaded fresh:', response.data)
+      await checkDemoStatus()
+      alert(`Successfully reloaded demo lecture!\n${response.data.transcriptions_created} transcriptions created`)
+    } catch (error) {
+      console.error('Error reloading demo:', error)
+      alert('Failed to reload demo: ' + (error.response?.data?.detail || error.message))
+    } finally {
+      setReloadingDemo(false)
+    }
+  }
+
+  const handleDemoClick = () => {
+    if (demoStatus.exists) {
+      // Open the demo lecture in LectureNotesScreen
+      if (onStartClass) {
+        onStartClass(999) // Demo lecture ID
+      }
+    } else {
+      // Create the demo lecture
+      createDemoLecture()
+    }
   }
 
   return (
