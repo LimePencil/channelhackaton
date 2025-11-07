@@ -244,7 +244,9 @@ function LectureNotesScreen({ onFinishLecture }) {
     try {
       const questions = await getLectureQuestions(lectureId)
       setAllQuestions(questions)
-      console.log(`📊 Loaded ${questions.length} questions`)
+      const filteredCount = questions.filter(q => q.question.is_filtered).length
+      console.log(`📊 Loaded ${questions.length} questions, ${filteredCount} need professor attention`)
+      console.log('Questions data:', questions)
     } catch (error) {
       console.error('Error loading questions:', error)
     }
@@ -256,6 +258,13 @@ function LectureNotesScreen({ onFinishLecture }) {
       loadQuestions()
     }
   }, [lectureId, isPresentationMode, loadQuestions])
+
+  // Calculate filtered questions count
+  const filteredQuestionsCount = useMemo(() => {
+    const count = allQuestions.filter(q => q.question && q.question.is_filtered).length
+    console.log('🔍 Filtered questions count:', count, 'Total:', allQuestions.length)
+    return count
+  }, [allQuestions])
 
   const handleSlideNavigation = (direction) => {
     if (direction === 'next' && currentSlide < totalSlides) {
@@ -532,54 +541,52 @@ function LectureNotesScreen({ onFinishLecture }) {
           </div>
         </div>
 
-        {/* Bottom Overlay UI */}
-        <div className="absolute bottom-0 left-0 right-0 z-40 pointer-events-none">
-          <div className="flex items-end justify-between px-6 pb-6">
-            {/* Left: Recording Indicator */}
-            <div className="flex items-center space-x-3 pointer-events-auto">
-              <button
-                onClick={handleToggleRecording}
-                className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${isRecording
-                  ? 'bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/50'
-                  : 'bg-gray-700 hover:bg-gray-600'
-                  }`}
-              >
-                <div className={`w-4 h-4 rounded-full ${isRecording ? 'bg-white' : 'bg-gray-400'}`} />
-              </button>
-              {isRecording && (
-                <span className="text-white text-lg font-mono font-medium">
-                  {formatTime(recordingTime)}
-                </span>
-              )}
-            </div>
-
-            {/* Center: Slide Navigation */}
-            <div className="flex items-center space-x-4 bg-gray-900/90 backdrop-blur-sm px-6 py-3 rounded-full pointer-events-auto">
-              <button
-                onClick={() => handleSlideNavigation('prev')}
-                disabled={currentSlide === 1}
-                className={`p-2 rounded-full transition-colors ${currentSlide === 1
-                  ? 'text-gray-500 cursor-not-allowed'
-                  : 'text-white hover:bg-white/20'
-                  }`}
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <span className="text-white text-base font-medium min-w-[100px] text-center">
-                Slide {currentSlide} of {totalSlides}
+        {/* Bottom Left: Recording Indicator */}
+        <div className="absolute bottom-6 left-6 z-40 pointer-events-none">
+          <div className="flex items-center space-x-3 pointer-events-auto">
+            <button
+              onClick={handleToggleRecording}
+              className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${isRecording
+                ? 'bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/50'
+                : 'bg-gray-700 hover:bg-gray-600'
+                }`}
+            >
+              <div className={`w-4 h-4 rounded-full ${isRecording ? 'bg-white' : 'bg-gray-400'}`} />
+            </button>
+            {isRecording && (
+              <span className="text-white text-lg font-mono font-medium">
+                {formatTime(recordingTime)}
               </span>
-              <button
-                onClick={() => handleSlideNavigation('next')}
-                disabled={currentSlide === totalSlides}
-                className={`p-2 rounded-full transition-colors ${currentSlide === totalSlides
-                  ? 'text-gray-500 cursor-not-allowed'
-                  : 'text-white hover:bg-white/20'
-                  }`}
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
+            )}
+          </div>
+        </div>
 
+        {/* Bottom Center: Slide Navigation */}
+        <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 z-40 pointer-events-none">
+          <div className="flex items-center space-x-4 bg-gray-900/90 backdrop-blur-sm px-6 py-3 rounded-full pointer-events-auto shadow-2xl">
+            <button
+              onClick={() => handleSlideNavigation('prev')}
+              disabled={currentSlide === 1}
+              className={`p-2 rounded-full transition-colors ${currentSlide === 1
+                ? 'text-gray-500 cursor-not-allowed'
+                : 'text-white hover:bg-white/20'
+                }`}
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <span className="text-white text-base font-medium min-w-[120px] text-center">
+              Slide {currentSlide} of {totalSlides}
+            </span>
+            <button
+              onClick={() => handleSlideNavigation('next')}
+              disabled={currentSlide === totalSlides}
+              className={`p-2 rounded-full transition-colors ${currentSlide === totalSlides
+                ? 'text-gray-500 cursor-not-allowed'
+                : 'text-white hover:bg-white/20'
+                }`}
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
           </div>
         </div>
 
@@ -594,25 +601,29 @@ function LectureNotesScreen({ onFinishLecture }) {
         )}
 
         {/* Floating Questions Button - Bottom Right */}
-        <div className="fixed bottom-6 right-6 z-[70] pointer-events-none">
+        <div className="fixed bottom-6 right-6 z-[999] pointer-events-none">
           <button
             onClick={() => setShowQuestionsSidebar(true)}
-            className="pointer-events-auto bg-blue-600 hover:bg-blue-700 text-white rounded-full p-4 shadow-2xl transition-all transform hover:scale-110 focus:outline-none focus:ring-4 focus:ring-blue-400 relative"
-            title="View all student questions"
+            className={`pointer-events-auto bg-blue-600 hover:bg-blue-700 text-white rounded-full p-5 shadow-2xl transition-all hover:scale-110 focus:outline-none focus:ring-4 focus:ring-blue-400/50 ${
+              filteredQuestionsCount > 0 
+                ? 'animate-bounce' 
+                : ''
+            }`}
+            title={`View all student questions${filteredQuestionsCount > 0 ? ` (${filteredQuestionsCount} need attention)` : ''}`}
           >
-            <MessageCircle className="w-6 h-6" />
-            {/* Badge for questions requiring professor attention */}
-            {allQuestions.filter(q => q.question.is_filtered).length > 0 && (
-              <div className="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-bold rounded-full min-w-[24px] h-6 px-1 flex items-center justify-center border-2 border-white shadow-lg animate-pulse z-10">
-                {allQuestions.filter(q => q.question.is_filtered).length}
-              </div>
+            <MessageCircle className="w-7 h-7" />
+            {/* Debug info */}
+            {filteredQuestionsCount > 0 && (
+              <span className="absolute -top-1 -right-1 bg-red-600 text-white text-xs font-bold rounded-full w-6 h-6 flex items-center justify-center border-2 border-white">
+                {filteredQuestionsCount}
+              </span>
             )}
           </button>
         </div>
 
         {/* Questions Sidebar */}
         {showQuestionsSidebar && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-end bg-black/30 backdrop-blur-sm"
+          <div className="fixed inset-0 z-[9999] flex items-center justify-end bg-black/30 backdrop-blur-sm"
             onClick={() => setShowQuestionsSidebar(false)}>
             <div
               className="bg-white h-full w-full max-w-xl shadow-2xl flex flex-col"
@@ -664,13 +675,7 @@ function LectureNotesScreen({ onFinishLecture }) {
                         }`}
                       >
                         {/* Status Badge */}
-                        <div className="flex items-center justify-between mb-3">
-                          <div className="flex items-center gap-2">
-                            <User className="w-4 h-4 text-gray-600" />
-                            <span className="font-semibold text-gray-900">
-                              {item.question.student_name}
-                            </span>
-                          </div>
+                        <div className="flex items-center justify-start mb-3">
                           {item.question.is_filtered ? (
                             <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-bold bg-red-600 text-white shadow-sm">
                               <AlertTriangle className="w-3 h-3 mr-1" />
@@ -684,43 +689,45 @@ function LectureNotesScreen({ onFinishLecture }) {
                           )}
                         </div>
 
-                        {/* Question Text */}
-                        <div className="mb-3">
-                          <p className="text-sm font-medium text-gray-800 mb-1">Question:</p>
-                          <p className="text-gray-900 leading-relaxed">
-                            {item.question.question_text}
-                          </p>
-                        </div>
-
-                        {/* Filter Reason */}
-                        {item.question.is_filtered && item.question.filter_reason && (
-                          <div className="mb-3 p-2 bg-red-100 border border-red-300 rounded-md">
-                            <p className="text-xs text-red-700 font-semibold flex items-center">
-                              <AlertTriangle className="w-3 h-3 mr-1" />
-                              {item.question.filter_reason}
+                        {/* Context Summary */}
+                        {item.question.context && (
+                          <div className="mb-3 pb-3 border-b border-gray-300">
+                            <p className="text-xs font-semibold text-gray-600 mb-1">CONTEXT:</p>
+                            <p className="text-sm text-gray-700 italic">
+                              {item.question.context}
                             </p>
                           </div>
                         )}
 
-                        {/* AI Answer */}
+                        {/* Question Text */}
+                        <div className="mb-3">
+                          <p className="text-xs font-semibold text-gray-600 mb-1">QUESTION:</p>
+                          <p className="text-base text-gray-900 leading-relaxed font-medium">
+                            {item.question.question_text}
+                          </p>
+                        </div>
+
+                        {/* AI Answer - 2 lines max with ellipsis */}
                         {item.answers && item.answers.length > 0 && (
-                          <div className="space-y-2 mt-3 pt-3 border-t border-gray-300">
+                          <div className="mt-3 pt-3 border-t border-gray-300">
                             {item.answers
                               .filter(answer => answer.answer_type === 'llm')
-                              .map((answer) => (
-                                <div
-                                  key={answer.id}
-                                  className="rounded-lg p-3 bg-blue-100 border border-blue-200"
-                                >
-                                  <div className="flex items-center gap-2 mb-2">
-                                    <Bot className="w-4 h-4 text-blue-600" />
-                                    <span className="font-bold text-blue-700 text-sm">AI Response</span>
+                              .map((answer) => {
+                                // Truncate to 2 lines
+                                const maxLength = 120;
+                                const truncated = answer.answer_text.length > maxLength 
+                                  ? answer.answer_text.substring(0, maxLength).trim() + '...'
+                                  : answer.answer_text;
+                                
+                                return (
+                                  <div key={answer.id}>
+                                    <p className="text-xs font-semibold text-gray-600 mb-1">AI'S ANSWER:</p>
+                                    <p className="text-sm text-gray-800 leading-relaxed line-clamp-2">
+                                      {truncated}
+                                    </p>
                                   </div>
-                                  <div className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto">
-                                    {answer.answer_text}
-                                  </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                           </div>
                         )}
                       </div>
