@@ -139,42 +139,88 @@ class WhisperService:
     
     def get_recent_context(self, lecture_id: int, minutes: int = 10) -> str:
         """
-        Get recent transcription context for a lecture
+        Get recent transcription context for a lecture with temporal formatting
         Args:
             lecture_id: ID of the lecture
             minutes: How many minutes of recent transcriptions to fetch
         Returns:
-            String containing recent transcriptions joined together
+            String containing recent transcriptions organized by timestamp
         """
         db = SessionLocal()
         try:
             # Get all transcriptions for this lecture, ordered by time
             transcriptions = db.query(Transcription).filter(
                 Transcription.lecture_id == lecture_id
-            ).order_by(Transcription.start_time.desc()).limit(50).all()
+            ).order_by(Transcription.start_time).all()
             
             if not transcriptions:
                 return "(No transcription available yet)"
             
-            # Reverse to get chronological order
-            transcriptions.reverse()
+            # Get the current time of the lecture
+            from app.models.lecture import Lecture
+            lecture = db.query(Lecture).filter(Lecture.id == lecture_id).first()
+            if lecture:
+                current_elapsed = (datetime.utcnow() - lecture.start_time).total_seconds()
+            else:
+                # Fallback to the last transcription's end time
+                current_elapsed = transcriptions[-1].end_time if transcriptions else 0
             
-            # Join all transcription texts
-            context_parts = [t.text for t in transcriptions if t.text]
-            context = " ".join(context_parts)
+            # Format context with temporal information
+            context_lines = []
+            context_lines.append(f"Current timestamp: {self._format_timestamp(current_elapsed)}")
+            context_lines.append("")
             
-            # Limit length to avoid very long contexts
-            max_chars = 2000
+            # Group transcriptions by minute
+            transcriptions_by_minute = {}
+            for trans in transcriptions:
+                minute = int(trans.start_time // 60)
+                if minute not in transcriptions_by_minute:
+                    transcriptions_by_minute[minute] = []
+                transcriptions_by_minute[minute].append(trans)
+            
+            # Build the formatted context
+            for minute in sorted(transcriptions_by_minute.keys()):
+                context_lines.append(f"{minute} minute")
+                texts = [t.text.strip() for t in transcriptions_by_minute[minute] if t.text]
+                if texts:
+                    context_lines.append(" ".join(texts))
+                context_lines.append("")
+            
+            context = "\n".join(context_lines)
+            
+            # Limit length to avoid very long contexts (keep more recent content)
+            max_chars = 4000
             if len(context) > max_chars:
-                context = "..." + context[-max_chars:]
+                # Try to keep whole minutes when truncating
+                lines = context.split('\n')
+                # Always keep the current timestamp line
+                header = lines[:2]  # "Current timestamp: xx:xx" and empty line
+                
+                # Work backwards from the end to keep most recent content
+                truncated_lines = []
+                char_count = len('\n'.join(header))
+                for line in reversed(lines[2:]):
+                    if char_count + len(line) + 1 <= max_chars:
+                        truncated_lines.insert(0, line)
+                        char_count += len(line) + 1
+                    else:
+                        break
+                
+                context = '\n'.join(header + truncated_lines)
             
-            return context if context else "(No transcription available yet)"
+            return context if context.strip() else "(No transcription available yet)"
             
         except Exception as e:
             logger.error(f"Error getting recent context: {str(e)}")
             return "(Error retrieving transcription context)"
         finally:
             db.close()
+    
+    def _format_timestamp(self, seconds: float) -> str:
+        """Format seconds into MM:SS format"""
+        minutes = int(seconds // 60)
+        secs = int(seconds % 60)
+        return f"{minutes:02d}:{secs:02d}"
     
     async def _save_transcription(self, lecture_id: int, text: str, start_time: float, end_time: float):
         """Save transcription to database and broadcast via WebSocket"""
