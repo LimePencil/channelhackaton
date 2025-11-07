@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive } from 'lucide-react'
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
