@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { LayoutDashboard, Megaphone, Settings, User, X } from 'lucide-react'
+import { LayoutDashboard, Megaphone, Settings, User, X, LogOut } from 'lucide-react'
+import logo from './logo.png'
 
 function ProfessorDashboard({ onStartClass }) {
   const [activePage, setActivePage] = useState('dashboard') // 'dashboard' | 'announcements'
+  const [showProfileModal, setShowProfileModal] = useState(false)
 
   // 하드코딩된 강의 데이터
   const courses = [
@@ -95,9 +97,9 @@ function ProfessorDashboard({ onStartClass }) {
   return (
     <div className="min-h-screen bg-gray-100 flex">
       {/* Left Sidebar */}
-      <div className="w-64 bg-primary-50 flex flex-col">
+      {/* <div className="w-64 bg-primary-50 flex flex-col">
         {/* User Profile Section */}
-        <div className="p-6 border-b border-primary-200">
+      {/* <div className="p-6 border-b border-primary-200">
           <div className="flex flex-col items-center">
             <div className="w-16 h-16 rounded-full bg-primary-200 flex items-center justify-center mb-3">
               <User className="w-8 h-8 text-primary-600" />
@@ -108,7 +110,7 @@ function ProfessorDashboard({ onStartClass }) {
         </div>
 
         {/* Navigation Menu */}
-        <nav className="flex-1 p-4">
+      {/* <nav className="flex-1 p-4">
           <button
             onClick={() => setActivePage('dashboard')}
             className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg mb-2 transition-colors ${activePage === 'dashboard'
@@ -130,7 +132,8 @@ function ProfessorDashboard({ onStartClass }) {
             <span className="font-medium">Announcements</span>
           </button>
         </nav>
-      </div>
+     
+      </div> */}
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col">
@@ -138,17 +141,82 @@ function ProfessorDashboard({ onStartClass }) {
         <header className="bg-white border-b border-gray-200 px-8 py-4 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="w-8 h-8 flex items-center justify-center">
-              <X className="w-6 h-6 text-gray-900" />
+              <img src={logo} alt="SokDak Logo" className="w-10 h-10 object-contain" />
             </div>
-            <h1 className="text-2xl font-bold text-gray-900">CourseLink</h1>
+            <h1 className="text-2xl font-bold text-gray-900">SokDak</h1>
           </div>
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center space-x-4 relative">
             <button className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
               <Settings className="w-5 h-5 text-gray-600" />
             </button>
-            <button className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
+            <button
+              onClick={() => setShowProfileModal(true)}
+              className="p-2 hover:bg-gray-100 rounded-lg transition-colors relative"
+            >
               <User className="w-5 h-5 text-gray-600" />
             </button>
+
+            {/* Profile Modal - 우측 상단에 표시 */}
+            {showProfileModal && (
+              <>
+                {/* 배경 오버레이 */}
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowProfileModal(false)}
+                />
+                {/* 프로필 모달 */}
+                <div
+                  className="absolute top-full right-0 mt-2 z-50 bg-white rounded-xl shadow-2xl w-80 overflow-hidden"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {/* Profile Header */}
+                  <div className="bg-gradient-to-r from-primary-500 to-primary-600 px-6 py-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <p className="text-white text-sm font-medium">seayul@university.edu</p>
+                      <button
+                        onClick={() => setShowProfileModal(false)}
+                        className="text-white hover:bg-white/20 rounded-full p-1 transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="flex flex-col items-center">
+                      <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center mb-3 shadow-lg relative">
+                        <User className="w-10 h-10 text-primary-600" />
+                        <button className="absolute bottom-0 right-0 w-6 h-6 bg-primary-500 rounded-full flex items-center justify-center border-2 border-white">
+                          <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                          </svg>
+                        </button>
+                      </div>
+                      <h2 className="text-xl font-bold text-white mb-1">Prof. Seayul Choi</h2>
+                    </div>
+                  </div>
+
+                  {/* Profile Content */}
+                  <div className="p-4 space-y-3">
+                    <button className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors text-sm font-medium">
+                      <User className="w-4 h-4" />
+                      <span>Profile</span>
+                    </button>
+
+                    <button className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors text-sm font-medium">
+                      <LogOut className="w-4 h-4" />
+                      <span>Logout</span>
+                    </button>
+
+
+
+
+
+
+
+
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </header>
 

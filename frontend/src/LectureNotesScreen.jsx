@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive, Bot, AlertTriangle, Maximize, Minimize2 } from 'lucide-react'
+import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive, Bot, AlertTriangle, Maximize, Minimize2, ArrowLeft } from 'lucide-react'
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
 import WhisperRecorder from './components/WhisperRecorder'
@@ -46,7 +46,7 @@ const formatTimeAgo = (seconds) => {
   return `${mins} min ago`
 }
 
-function LectureNotesScreen({ onFinishLecture }) {
+function LectureNotesScreen({ onFinishLecture, onBack }) {
   const [inputUrl, setInputUrl] = useState('')
   const [documents, setDocuments] = useState([])
   const [errorMessage, setErrorMessage] = useState('')
@@ -891,16 +891,27 @@ function LectureNotesScreen({ onFinishLecture }) {
     <div className="min-h-screen bg-gradient-to-br from-primary-50 via-white to-primary-100">
       <header className="bg-white shadow-sm border-b">
         <div className="max-w-6xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
-          <div className="flex items-center">
-            <div className="flex items-center justify-center w-12 h-12 rounded-full bg-primary-100 mr-4">
-              <FileText className="w-6 h-6 text-primary-600" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center">
+              <div className="flex items-center justify-center w-12 h-12 rounded-full bg-primary-100 mr-4">
+                <FileText className="w-6 h-6 text-primary-600" />
+              </div>
+              <div>
+                <h1 className="text-3xl font-semibold text-slate-900">Lecture</h1>
+                <p className="text-sm text-slate-500 mt-1">
+                  Upload or link a PDF / PPTX file to present lecture notes alongside your session.
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-3xl font-semibold text-slate-900">Lecture Notes Viewer</h1>
-              <p className="text-sm text-slate-500 mt-1">
-                Upload or link a PDF / PPTX file to present lecture notes alongside your session.
-              </p>
-            </div>
+            {onBack && (
+              <button
+                onClick={onBack}
+                className="flex items-center space-x-2 px-4 py-2.5 border-2 border-gray-300 hover:border-gray-400 text-gray-700 hover:text-gray-900 rounded-lg transition-colors font-medium bg-transparent hover:bg-gray-50"
+              >
+                <ArrowLeft className="w-5 h-5" />
+                <span>Back to Dashboard</span>
+              </button>
+            )}
           </div>
         </div>
       </header>

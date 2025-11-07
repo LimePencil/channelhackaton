@@ -35,7 +35,10 @@ function Router() {
   if (view === 'notes') {
     return (
       <div>
-        <LectureNotesScreen onFinishLecture={() => setView('analysis')} />
+        <LectureNotesScreen
+          onFinishLecture={() => setView('analysis')}
+          onBack={() => setView('professor')}
+        />
       </div>
     )
   }
