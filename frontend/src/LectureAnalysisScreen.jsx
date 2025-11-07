@@ -61,10 +61,10 @@ const getEngagementColor = (engagement) => {
 // 그라데이션 색상 생성 (점 사이의 색상)
 const getGradientColor = (current, next) => {
   if (!next) return getEngagementColor(current.engagement)
-  
+
   const currentColor = getEngagementColor(current.engagement)
   const nextColor = getEngagementColor(next.engagement)
-  
+
   // 중간 참여도면 주황색
   if (current.engagement === 'medium') return '#f97316'
   // 높은 참여도면 빨간색
@@ -86,7 +86,7 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
       engagement: item.engagement,
       color: getEngagementColor(item.engagement)
     }
-    
+
     // 각 구간별로 별도의 필드 추가
     // segment_0은 첫 번째(index 0)와 두 번째(index 1) 점 사이의 선
     // segment_1은 두 번째(index 1)와 세 번째(index 2) 점 사이의 선 등
@@ -99,7 +99,7 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
         data[segmentKey] = null
       }
     }
-    
+
     return data
   })
 
@@ -145,7 +145,7 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
             </div>
             <button
               onClick={handleExportPDF}
-              className="flex items-center space-x-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition-colors"
+              className="flex items-center space-x-2 px-4 py-2 bg-primary-500 hover:bg-primary-600 text-white rounded-lg font-medium transition-colors"
             >
               <Download className="w-4 h-4" />
               <span>Export as PDF</span>
@@ -162,7 +162,7 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
           <div className="bg-white rounded-lg shadow-sm p-6 border border-gray-200">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-medium text-gray-600">Total Questions</h3>
-              <MessageCircle className="w-5 h-5 text-green-600" />
+              <MessageCircle className="w-5 h-5 text-primary-600" />
             </div>
             <p className="text-4xl font-bold text-gray-900">{lectureData.totalQuestions}</p>
           </div>
@@ -171,7 +171,7 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
           <div className="bg-white rounded-lg shadow-sm p-6 border border-gray-200">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-medium text-gray-600">Overall Understanding</h3>
-              <Brain className="w-5 h-5 text-blue-600" />
+              <Brain className="w-5 h-5 text-primary-600" />
             </div>
             <p className="text-4xl font-bold text-gray-900">{lectureData.overallUnderstanding}%</p>
           </div>
@@ -180,7 +180,7 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
           <div className="bg-white rounded-lg shadow-sm p-6 border border-gray-200">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-medium text-gray-600">Most Confusing Topic</h3>
-              <AlertCircle className="w-5 h-5 text-orange-600" />
+              <AlertCircle className="w-5 h-5 text-primary-600" />
             </div>
             <p className="text-2xl font-bold text-gray-900">{lectureData.mostConfusingTopic}</p>
           </div>
@@ -201,7 +201,7 @@ function LectureAnalysisScreen({ lectureId, onBack }) {
                 <XAxis type="number" />
                 <YAxis dataKey="topic" type="category" width={120} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#22c55e" radius={[0, 8, 8, 0]} />
+                <Bar dataKey="count" fill="#542cfc" radius={[0, 8, 8, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

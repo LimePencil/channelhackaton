@@ -85,25 +85,25 @@ function ProfessorDashboard({ onStartClass }) {
 
   const formatDate = (dateString) => {
     const date = new Date(dateString)
-    return date.toLocaleDateString('en-US', { 
-      year: 'numeric', 
-      month: 'long', 
-      day: 'numeric' 
+    return date.toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
     })
   }
 
   return (
     <div className="min-h-screen bg-gray-100 flex">
       {/* Left Sidebar */}
-      <div className="w-64 bg-green-50 flex flex-col">
+      <div className="w-64 bg-primary-50 flex flex-col">
         {/* User Profile Section */}
-        <div className="p-6 border-b border-green-200">
+        <div className="p-6 border-b border-primary-200">
           <div className="flex flex-col items-center">
-            <div className="w-16 h-16 rounded-full bg-orange-100 flex items-center justify-center mb-3">
-              <User className="w-8 h-8 text-orange-600" />
+            <div className="w-16 h-16 rounded-full bg-primary-200 flex items-center justify-center mb-3">
+              <User className="w-8 h-8 text-primary-600" />
             </div>
-            <h3 className="text-gray-900 font-semibold text-lg">Welcome, Dr. Smith</h3>
-            <p className="text-green-600 text-sm font-medium">Professor</p>
+            <h3 className="text-gray-900 font-semibold text-lg">Welcome, Seayul</h3>
+            <p className="text-primary-600 text-sm font-medium">Professor</p>
           </div>
         </div>
 
@@ -111,22 +111,20 @@ function ProfessorDashboard({ onStartClass }) {
         <nav className="flex-1 p-4">
           <button
             onClick={() => setActivePage('dashboard')}
-            className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg mb-2 transition-colors ${
-              activePage === 'dashboard'
-                ? 'bg-green-100 text-green-700'
-                : 'text-gray-700 hover:bg-green-50'
-            }`}
+            className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg mb-2 transition-colors ${activePage === 'dashboard'
+              ? 'bg-primary-100 text-primary-700'
+              : 'text-gray-700 hover:bg-primary-50'
+              }`}
           >
             <LayoutDashboard className="w-5 h-5" />
             <span className="font-medium">Dashboard</span>
           </button>
           <button
             onClick={() => setActivePage('announcements')}
-            className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${
-              activePage === 'announcements'
-                ? 'bg-green-100 text-green-700'
-                : 'text-gray-700 hover:bg-green-50'
-            }`}
+            className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-colors ${activePage === 'announcements'
+              ? 'bg-primary-100 text-primary-700'
+              : 'text-gray-700 hover:bg-primary-50'
+              }`}
           >
             <Megaphone className="w-5 h-5" />
             <span className="font-medium">Announcements</span>
@@ -190,8 +188,8 @@ function ProfessorDashboard({ onStartClass }) {
                       )}
                       {course.pattern === 'binary' && (
                         <div className="absolute inset-0 opacity-30">
-                          <div className="font-mono text-blue-300 text-xs p-4 leading-tight">
-                            {Array.from({ length: 20 }, () => 
+                          <div className="font-mono text-primary-300 text-xs p-4 leading-tight">
+                            {Array.from({ length: 20 }, () =>
                               Array.from({ length: 30 }, () => Math.random() > 0.5 ? '1' : '0').join('')
                             ).join('\n')}
                           </div>
@@ -260,13 +258,13 @@ function ProfessorDashboard({ onStartClass }) {
                       <h3 className="text-xl font-bold text-gray-900 mb-2">
                         {course.title} - {course.code}
                       </h3>
-                      <p className="text-green-600 font-medium mb-2">{course.semester}</p>
+                      <p className="text-primary-600 font-medium mb-2">{course.semester}</p>
                       <p className="text-gray-600 text-sm mb-4">
                         {course.students} Students Enrolled
                       </p>
                       <button
                         onClick={() => handleStartClass(course.id)}
-                        className="w-full bg-green-600 hover:bg-green-700 text-white font-medium py-2.5 px-4 rounded-lg transition-colors"
+                        className="w-full bg-primary-500 hover:bg-primary-600 text-white font-medium py-2.5 px-4 rounded-lg transition-colors"
                       >
                         Start Class
                       </button>
@@ -289,7 +287,7 @@ function ProfessorDashboard({ onStartClass }) {
                     <div className="flex items-start justify-between mb-3">
                       <div className="flex-1">
                         <div className="flex items-center space-x-3 mb-2">
-                          <span className="px-3 py-1 bg-green-100 text-green-700 text-xs font-semibold rounded-full">
+                          <span className="px-3 py-1 bg-primary-100 text-primary-700 text-xs font-semibold rounded-full">
                             {announcement.category}
                           </span>
                           <h3 className="text-xl font-bold text-gray-900">

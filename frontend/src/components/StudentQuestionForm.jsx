@@ -48,7 +48,7 @@ export default function StudentQuestionForm({ lectureId }) {
   return (
     <div className="bg-white rounded-lg shadow-sm p-6">
       <div className="flex items-center mb-4">
-        <MessageCircle className="w-6 h-6 mr-2 text-blue-600" />
+        <MessageCircle className="w-6 h-6 mr-2 text-primary-600" />
         <h2 className="text-2xl font-semibold text-gray-900">
           Ask a Question
         </h2>
@@ -96,7 +96,7 @@ export default function StudentQuestionForm({ lectureId }) {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center font-medium transition-colors"
+          className="w-full px-6 py-3 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center font-medium transition-colors"
         >
           {isSubmitting ? (
             <>
