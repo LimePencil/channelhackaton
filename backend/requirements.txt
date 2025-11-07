@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+openai
+python-multipart
+websockets
+requests
+python-dotenv
+pydantic
+pydantic-settings
+
+# Optional: Only needed if using PostgreSQL instead of SQLite
+# psycopg2-binary==2.9.9
