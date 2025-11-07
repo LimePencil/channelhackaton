@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive, Bot, AlertTriangle } from 'lucide-react'
+import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive, Bot, AlertTriangle, Maximize, Minimize2 } from 'lucide-react'
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
 import WhisperRecorder from './components/WhisperRecorder'
@@ -62,6 +62,10 @@ function LectureNotesScreen({ onFinishLecture }) {
   const [ws, setWs] = useState(null)
   const [allQuestions, setAllQuestions] = useState([])
   const [showQuestionsSidebar, setShowQuestionsSidebar] = useState(false)
+  const [recentTranscriptions, setRecentTranscriptions] = useState([]) // 최근 transcription 저장 (실시간 자막용)
+  const [isCaptionVisible, setIsCaptionVisible] = useState(true) // 자막 창 표시 여부
+  const [isCaptionExpanded, setIsCaptionExpanded] = useState(false) // 자막 창 확장 여부
+  const captionScrollRef = useRef(null) // 자막 스크롤 컨테이너 ref
   const blobUrlRef = useRef(null)
   const presentationContainerRef = useRef(null)
   const docViewerRef = useRef(null)
@@ -186,6 +190,30 @@ function LectureNotesScreen({ onFinishLecture }) {
             } else {
               console.warn('⚠️ No question data in WebSocket message')
             }
+          } else if (data.type === 'transcription') {
+            // 실시간 자막 받기
+            console.log('📝 Transcription received:', data.data?.text?.substring(0, 50) + '...')
+
+            if (data.data && data.data.text) {
+              setRecentTranscriptions(prev => {
+                // 중복 체크
+                const exists = prev.some(t => t.id === data.data.id)
+                if (exists) {
+                  return prev
+                }
+
+                // 새로운 transcription 추가
+                const newTranscription = {
+                  id: data.data.id,
+                  text: data.data.text,
+                  start_time: data.data.start_time,
+                  end_time: data.data.end_time
+                }
+
+                // 전체 transcription 저장 (이전 내용도 유지)
+                return [...prev, newTranscription]
+              })
+            }
           } else if (data.type === 'pong') {
             console.log('💓 Heartbeat pong received')
           }
@@ -237,6 +265,14 @@ function LectureNotesScreen({ onFinishLecture }) {
     oscillator.start()
     setTimeout(() => oscillator.stop(), 200)
   }
+
+  // 자막 자동 스크롤 - 기본 모드에서 최신 내용 표시
+  useEffect(() => {
+    if (captionScrollRef.current && !isCaptionExpanded && recentTranscriptions.length > 0) {
+      // 기본 모드에서는 마지막으로 스크롤 (최신 내용 표시)
+      captionScrollRef.current.scrollTop = captionScrollRef.current.scrollHeight
+    }
+  }, [recentTranscriptions, isCaptionExpanded])
 
   // Load all questions from API
   const loadQuestions = useCallback(async () => {
@@ -394,9 +430,11 @@ function LectureNotesScreen({ onFinishLecture }) {
       setErrorMessage('Please start the lecture first.')
       return
     }
+    const willStartRecording = !isRecording
     setIsRecording(prev => !prev)
-    if (!isRecording) {
+    if (willStartRecording) {
       setRecordingTime(0)
+      setRecentTranscriptions([]) // 녹음 시작 시 자막 초기화
     }
   }
 
@@ -535,21 +573,128 @@ function LectureNotesScreen({ onFinishLecture }) {
         {/* Bottom Overlay UI */}
         <div className="absolute bottom-0 left-0 right-0 z-40 pointer-events-none">
           <div className="flex items-end justify-between px-6 pb-6">
-            {/* Left: Recording Indicator */}
-            <div className="flex items-center space-x-3 pointer-events-auto">
-              <button
-                onClick={handleToggleRecording}
-                className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${isRecording
-                  ? 'bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/50'
-                  : 'bg-gray-700 hover:bg-gray-600'
-                  }`}
-              >
-                <div className={`w-4 h-4 rounded-full ${isRecording ? 'bg-white' : 'bg-gray-400'}`} />
-              </button>
-              {isRecording && (
-                <span className="text-white text-lg font-mono font-medium">
-                  {formatTime(recordingTime)}
-                </span>
+            {/* Left: Recording Indicator + Live Caption */}
+            {/* ============================================ */}
+            {/* 📍 정렬 수정 영역: 녹음 버튼과 자막 창의 정렬을 조정하려면 아래를 수정하세요 */}
+            {/* - items-start: 녹음 버튼과 자막 창의 왼쪽 정렬 (기본값) */}
+            {/* - items-center: 중앙 정렬로 변경하려면 items-center로 변경 */}
+            {/* - space-y-2: 녹음 버튼과 자막 창 사이의 간격 (숫자를 변경하여 간격 조정, 예: space-y-3, space-y-4) */}
+            {/* ============================================ */}
+            <div className="flex flex-col items-start space-y-2 pointer-events-auto">
+              {/* 녹음 버튼과 타이머 */}
+              <div className="flex items-center space-x-3">
+                <button
+                  onClick={handleToggleRecording}
+                  className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${isRecording
+                    ? 'bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/50'
+                    : 'bg-gray-700 hover:bg-gray-600'
+                    }`}
+                >
+                  <div className={`w-4 h-4 rounded-full ${isRecording ? 'bg-white' : 'bg-gray-400'}`} />
+                </button>
+                {isRecording && (
+                  <span className="text-white text-lg font-mono font-medium">
+                    {formatTime(recordingTime)}
+                  </span>
+                )}
+              </div>
+              {/* 실시간 자막 - lectureId가 있으면 항상 표시 */}
+              {lectureId && (
+                <>
+                  {isCaptionVisible ? (
+                    // ============================================
+                    // 📍 자막 창 크기 및 스타일 수정 영역
+                    // - width: 접힌 상태(500px) / 펼친 상태(800px) 너비 조정
+                    // - minHeight/maxHeight: 접힌 상태 높이 (60px = 약 2줄)
+                    // - height (펼친 상태): 펼친 상태의 고정 높이 (400px)
+                    // ============================================
+                    <div
+                      className="bg-black/50 backdrop-blur-sm rounded-lg px-4 py-3 relative"
+                      style={{
+                        // ============================================
+                        // 📍 자막 창 너비 설정
+                        // 접힌 상태: 500px, 펼친 상태: 800px
+                        // 이 값을 변경하여 자막 창의 너비를 조정할 수 있습니다.
+                        // ============================================
+                        width: isCaptionExpanded ? '800px' : '500px',
+                        // ============================================
+                        // 📍 자막 창 높이 설정
+                        // 접힌 상태: 60px (약 2줄 표시)
+                        // 펼친 상태: 400px 고정 높이
+                        // 이 값을 변경하여 자막 창의 높이를 조정할 수 있습니다.
+                        // ============================================
+                        minHeight: isCaptionExpanded ? '400px' : '60px',
+                        height: isCaptionExpanded ? '400px' : '60px', // 펼친 상태에서 고정 높이 400px
+                        maxHeight: isCaptionExpanded ? '400px' : '60px', // 펼친 상태에서 고정 높이 400px
+                        overflow: 'hidden'
+                      }}
+                    >
+                      {/* 헤더 버튼들 */}
+                      <div className="absolute top-2 right-2 flex items-center space-x-1 z-10">
+                        {/* 확장 버튼 */}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setIsCaptionExpanded(!isCaptionExpanded)
+                          }}
+                          className="p-1.5 hover:bg-white/20 rounded transition-colors"
+                          title={isCaptionExpanded ? '축소' : '확장'}
+                        >
+                          {isCaptionExpanded ? (
+                            <Minimize2 className="w-3.5 h-3.5 text-white" />
+                          ) : (
+                            <Maximize className="w-3.5 h-3.5 text-white" />
+                          )}
+                        </button>
+                        {/* 닫기 버튼 */}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setIsCaptionVisible(false)
+                          }}
+                          className="p-1.5 hover:bg-white/20 rounded transition-colors"
+                          title="닫기"
+                        >
+                          <X className="w-3.5 h-3.5 text-white" />
+                        </button>
+                      </div>
+                      {/* 자막 텍스트 - 스크롤 가능한 컨테이너 */}
+                      {/* ============================================ */}
+                      {/* 📍 자막 텍스트 영역 높이 설정 */}
+                      {/* - 접힌 상태: 54px (버튼 영역 제외한 텍스트 영역) */}
+                      {/* - 펼친 상태: 380px (400px 전체 높이에서 버튼 영역 제외) */}
+                      {/* 이 값을 변경하여 텍스트 영역의 높이를 조정할 수 있습니다. */}
+                      {/* ============================================ */}
+                      <div
+                        ref={captionScrollRef}
+                        className="overflow-y-auto pr-8 pb-3"
+                        style={{
+                          maxHeight: isCaptionExpanded ? '380px' : '54px', // 접힌: 54px, 펼친: 380px (400px - 버튼 영역)
+                          height: isCaptionExpanded ? '380px' : '54px', // 펼친 상태에서 고정 높이
+                          scrollBehavior: 'smooth',
+                          paddingTop: '0.75rem' // 위쪽과 동일한 padding (py-3 = 0.75rem)
+                        }}
+                      >
+                        <p className="text-white text-sm leading-relaxed">
+                          {recentTranscriptions.length > 0
+                            ? recentTranscriptions.map(t => t.text).join(' ')
+                            : <span className="text-gray-400 italic">자막이 여기에 표시됩니다...</span>
+                          }
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    // 자막이 닫혔을 때 작은 버튼으로 표시
+                    <button
+                      onClick={() => setIsCaptionVisible(true)}
+                      className="bg-black/50 hover:bg-black/60 backdrop-blur-sm rounded-lg px-3 py-2 text-white text-xs font-medium transition-colors flex items-center space-x-1"
+                      title="자막 보기"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      <span>자막</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
 
@@ -657,11 +802,10 @@ function LectureNotesScreen({ onFinishLecture }) {
                     .map((item) => (
                       <div
                         key={item.question.id}
-                        className={`border rounded-lg p-4 transition-all ${
-                          item.question.is_filtered
-                            ? 'border-red-400 bg-red-50 shadow-md'
-                            : 'border-blue-200 bg-blue-50'
-                        }`}
+                        className={`border rounded-lg p-4 transition-all ${item.question.is_filtered
+                          ? 'border-red-400 bg-red-50 shadow-md'
+                          : 'border-blue-200 bg-blue-50'
+                          }`}
                       >
                         {/* Status Badge */}
                         <div className="flex items-center justify-between mb-3">

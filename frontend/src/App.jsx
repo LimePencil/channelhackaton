@@ -16,7 +16,7 @@ function App() {
           <h1 className="text-2xl font-bold text-gray-900">
             Interactive Education System
           </h1>
-              <p className="text-sm text-gray-600 mt-1">Professor Dashboard - Powered by OpenAI Realtime API</p>
+          <p className="text-sm text-gray-600 mt-1">Professor Dashboard - Powered by OpenAI Realtime API</p>
         </div>
       </header>
 
@@ -77,7 +77,7 @@ function App() {
           </div>
         )}
       </main>
-      
+
       {/* WhisperRecorder - uses use-whisper library */}
       <WhisperRecorder
         lectureId={currentLecture?.id}
