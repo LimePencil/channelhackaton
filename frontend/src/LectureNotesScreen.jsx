@@ -534,8 +534,8 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
         className="bg-black text-white h-screen w-screen fixed inset-0 overflow-hidden"
         style={{ zIndex: 999 }}
       >
-        {/* Top Right Buttons */}
-        <div className="absolute top-6 right-6 z-50 flex items-center space-x-3">
+        {/* Top Left Buttons */}
+        <div className="absolute top-1 left-3 z-50 flex items-center space-x-3">
           {/* Finish Lecture Button */}
           <button
             onClick={async () => {
@@ -556,7 +556,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
                 onFinishLecture()
               }
             }}
-            className="px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-full shadow-lg hover:shadow-xl transition-all font-medium flex items-center space-x-2"
+            className="px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-full shadow-lg hover:shadow-xl transition-all font-medium flex items-center space-x-2"
           >
             <span>Finish Lecture</span>
           </button>
@@ -580,7 +580,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
         </div>
 
         {/* Bottom Overlay UI */}
-        <div className="absolute bottom-0 left-0 right-0 z-40 pointer-events-none">
+        <div className="absolute bottom-0 left-0 right-0 z-50 pointer-events-none">
           <div className="flex items-end justify-between px-6 pb-6">
             {/* Left: Recording Indicator + Live Caption */}
             {/* ============================================ */}
@@ -589,7 +589,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
             {/* - items-center: 중앙 정렬로 변경하려면 items-center로 변경 */}
             {/* - space-y-2: 녹음 버튼과 자막 창 사이의 간격 (숫자를 변경하여 간격 조정, 예: space-y-3, space-y-4) */}
             {/* ============================================ */}
-            <div className="flex flex-col items-start space-y-2 pointer-events-auto">
+            <div className="flex flex-col items-start space-y-2 pointer-events-auto" style={{ zIndex: 10001 }}>
               {/* 녹음 버튼과 타이머 */}
               <div className="flex items-center space-x-3">
                 <button
@@ -635,11 +635,13 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
                         minHeight: isCaptionExpanded ? '400px' : '60px',
                         height: isCaptionExpanded ? '400px' : '60px', // 펼친 상태에서 고정 높이 400px
                         maxHeight: isCaptionExpanded ? '400px' : '60px', // 펼친 상태에서 고정 높이 400px
-                        overflow: 'hidden'
+                        overflow: 'hidden',
+                        zIndex: 9999, // 자막 창 자체의 z-index를 높여 슬라이드 네비게이션 위에 표시
+                        position: 'relative' // stacking context 생성
                       }}
                     >
                       {/* 헤더 버튼들 */}
-                      <div className="absolute top-2 right-2 flex items-center space-x-1 z-10">
+                      <div className="absolute top-2 right-2 flex items-center space-x-1" style={{ zIndex: 10000 }}>
                         {/* 확장 버튼 */}
                         <button
                           onClick={(e) => {
@@ -681,7 +683,8 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
                           maxHeight: isCaptionExpanded ? '380px' : '54px', // 접힌: 54px, 펼친: 380px (400px - 버튼 영역)
                           height: isCaptionExpanded ? '380px' : '54px', // 펼친 상태에서 고정 높이
                           scrollBehavior: 'smooth',
-                          paddingTop: '0.75rem' // 위쪽과 동일한 padding (py-3 = 0.75rem)
+                          paddingTop: '0.75rem', // 위쪽과 동일한 padding (py-3 = 0.75rem)
+                          zIndex: 999,
                         }}
                       >
                         <p className="text-white text-sm leading-relaxed">
@@ -709,7 +712,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
           </div>
 
           {/* Bottom Center: Slide Navigation */}
-          <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 z-40 pointer-events-none">
+          <div className="absolute bottom-6 left-1/2 transform -translate-x-1/2 z-30 pointer-events-none">
             <div className="flex items-center space-x-4 bg-gray-900/90 backdrop-blur-sm px-6 py-3 rounded-full pointer-events-auto shadow-2xl">
               <button
                 onClick={() => handleSlideNavigation('prev')}
@@ -776,7 +779,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Header */}
-                <div className="flex items-center justify-between p-6 border-b border-gray-200 bg-gradient-to-r from-primary-50 to-primary-100">
+                <div className="flex items-center justify-between p-6 border-b border-gray-200 bg-gradient-to-r from-primary-50 to-primary-100 relative z-10">
                   <div className="flex items-center space-x-3">
                     <MessageCircle className="w-6 h-6 text-primary-600" />
                     <h2 className="text-xl font-bold text-gray-900">Student Questions</h2>
@@ -785,8 +788,14 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
                     </span>
                   </div>
                   <button
-                    onClick={() => setShowQuestionsSidebar(false)}
-                    className="text-gray-500 hover:text-gray-700 transition-colors p-2 rounded-lg hover:bg-gray-100"
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setShowQuestionsSidebar(false)
+                    }}
+                    className="text-gray-500 hover:text-gray-700 transition-colors p-2 rounded-lg hover:bg-gray-100 relative z-10"
+                    style={{ pointerEvents: 'auto' }}
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -890,7 +899,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-primary-50 via-white to-primary-100">
       <header className="bg-white shadow-sm border-b">
-        <div className="max-w-6xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+        <div className="w-full px-8 py-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center">
               <div className="flex items-center justify-center w-12 h-12 rounded-full bg-primary-100 mr-4">
@@ -916,7 +925,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
+      <main className="w-full px-8 py-8">
         <div className="grid lg:grid-cols-[340px,1fr] gap-6">
           <div className="space-y-6">
             <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
@@ -1020,7 +1029,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
 
                     <button
                       onClick={handleStartLecture}
-                      className="mt-4 w-full inline-flex items-center justify-center px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="mt-4 w-full inline-flex items-center justify-center px-4 py-4 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       disabled={!currentDoc}
                     >
                       <Maximize2 className="w-4 h-4 mr-2" />
