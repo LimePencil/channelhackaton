@@ -1,9 +1,49 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { LayoutDashboard, Megaphone, Settings, User, X, Sparkles, RefreshCw, LogOut } from 'lucide-react'
 import axios from 'axios'
 import logo from './logo.png'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+
+// 하드코딩된 강의 데이터 (컴포넌트 외부로 이동하여 재생성 방지)
+const courses = [
+  {
+    id: 1,
+    title: 'Introduction to Psychology',
+    code: 'PSY101',
+    semester: 'Fall 2024',
+    students: 82,
+    backgroundImage: 'linear-gradient(135deg, #f5e6d3 0%, #e8c4a0 100%)',
+    pattern: 'geometric'
+  },
+  {
+    id: 2,
+    title: 'Advanced Algorithms',
+    code: 'CS450',
+    semester: 'Fall 2024',
+    students: 45,
+    backgroundImage: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
+    pattern: 'binary'
+  },
+  {
+    id: 3,
+    title: 'Quantum Physics',
+    code: 'PHY305',
+    semester: 'Spring 2025',
+    students: 38,
+    backgroundImage: 'linear-gradient(135deg, #0f0c29 0%, #302b63 100%)',
+    pattern: 'energy'
+  },
+  {
+    id: 4,
+    title: 'Machine Learning',
+    code: 'CS580',
+    semester: 'Fall 2024',
+    students: 52,
+    backgroundImage: 'linear-gradient(135deg, #0a1929 0%, #1a3a5a 100%)',
+    pattern: 'network'
+  }
+]
 
 function ProfessorDashboard({ onStartClass }) {
   const [activePage, setActivePage] = useState('dashboard') // 'dashboard' | 'announcements'
@@ -13,45 +53,70 @@ function ProfessorDashboard({ onStartClass }) {
   const [reloadingDemo, setReloadingDemo] = useState(false)
   const [showProfileModal, setShowProfileModal] = useState(false)
 
-  // 하드코딩된 강의 데이터
-  const courses = [
-    {
-      id: 1,
-      title: 'Introduction to Psychology',
-      code: 'PSY101',
-      semester: 'Fall 2024',
-      students: 82,
-      backgroundImage: 'linear-gradient(135deg, #f5e6d3 0%, #e8c4a0 100%)',
-      pattern: 'geometric'
-    },
-    {
-      id: 2,
-      title: 'Advanced Algorithms',
-      code: 'CS450',
-      semester: 'Fall 2024',
-      students: 45,
-      backgroundImage: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
-      pattern: 'binary'
-    },
-    {
-      id: 3,
-      title: 'Quantum Physics',
-      code: 'PHY305',
-      semester: 'Spring 2025',
-      students: 38,
-      backgroundImage: 'linear-gradient(135deg, #0f0c29 0%, #302b63 100%)',
-      pattern: 'energy'
-    },
-    {
-      id: 4,
-      title: 'Machine Learning',
-      code: 'CS580',
-      semester: 'Fall 2024',
-      students: 52,
-      backgroundImage: 'linear-gradient(135deg, #0a1929 0%, #1a3a5a 100%)',
-      pattern: 'network'
+  // 각 course의 패턴 데이터를 고정하기 위한 useMemo
+  const coursesWithPatterns = useMemo(() => {
+    // 각 course에 대해 고정된 랜덤 시드 생성
+    const generateBinaryPattern = (seed) => {
+      const rng = (() => {
+        let seedValue = seed
+        return () => {
+          seedValue = (seedValue * 9301 + 49297) % 233280
+          return seedValue / 233280
+        }
+      })()
+      return Array.from({ length: 20 }, () =>
+        Array.from({ length: 30 }, () => rng() > 0.5 ? '1' : '0').join('')
+      ).join('\n')
     }
-  ]
+
+    const generateEnergyLines = (seed) => {
+      const rng = (() => {
+        let seedValue = seed
+        return () => {
+          seedValue = (seedValue * 9301 + 49297) % 233280
+          return seedValue / 233280
+        }
+      })()
+      return Array.from({ length: 15 }, (_, i) => ({
+        x1: rng() * 100,
+        y1: rng() * 100,
+        x2: rng() * 100,
+        y2: rng() * 100
+      }))
+    }
+
+    const generateNetworkNodes = (seed) => {
+      const rng = (() => {
+        let seedValue = seed
+        return () => {
+          seedValue = (seedValue * 9301 + 49297) % 233280
+          return seedValue / 233280
+        }
+      })()
+      return Array.from({ length: 20 }, (_, i) => {
+        const x = 50 + (rng() - 0.5) * 60
+        const y = 50 + (rng() - 0.5) * 60
+        const nextX = 50 + (rng() - 0.5) * 60
+        const nextY = 50 + (rng() - 0.5) * 60
+        return { x, y, nextX, nextY }
+      })
+    }
+
+    return courses.map((course) => {
+      const seed = course.id * 1000 // course.id를 기반으로 시드 생성
+      let patternData = null
+
+      if (course.pattern === 'binary') {
+        patternData = generateBinaryPattern(seed)
+      } else if (course.pattern === 'energy') {
+        patternData = generateEnergyLines(seed)
+      } else if (course.pattern === 'network') {
+        patternData = generateNetworkNodes(seed)
+      }
+
+      return { ...course, patternData }
+    })
+  }, [])
 
   // 하드코딩된 공지사항 데이터
   const announcements = [
@@ -135,7 +200,7 @@ function ProfessorDashboard({ onStartClass }) {
     if (!confirm('Are you sure you want to reset all questions for the demo lecture?')) {
       return
     }
-    
+
     setResettingDemo(true)
     try {
       const response = await axios.delete(`${API_URL}/api/lectures/demo/reset-questions`)
@@ -154,13 +219,13 @@ function ProfessorDashboard({ onStartClass }) {
     if (!confirm('This will DELETE lecture 999 and reload fresh from dummy_lec.txt.\nAre you sure?')) {
       return
     }
-    
+
     setReloadingDemo(true)
     try {
       // Delete the demo lecture first
       await axios.delete(`${API_URL}/api/lectures/demo/delete`)
       console.log('🗑️ Demo lecture deleted')
-      
+
       // Create fresh from txt
       const response = await axios.post(`${API_URL}/api/lectures/demo/create`)
       console.log('✅ Demo lecture reloaded fresh:', response.data)
@@ -230,85 +295,92 @@ function ProfessorDashboard({ onStartClass }) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col">
         {/* Top Header */}
-        <header className="bg-white border-b border-gray-200 px-8 py-4 flex items-center justify-between">
+        <header className="bg-white border-b border-gray-200 px-8 py-8 flex items-center justify-between">
           <div className="flex items-center space-x-3">
-            <div className="w-8 h-8 flex items-center justify-center">
-              <img src={logo} alt="SokDak Logo" className="w-10 h-10 object-contain" />
+            <div className="w-12 h-12 flex items-center justify-center">
+              <img src={logo} alt="SokDak Logo" className="w-14 h-14 object-contain" />
             </div>
-            <h1 className="text-2xl font-bold text-gray-900">SokDak</h1>
+            <h1 className="text-3xl font-bold text-gray-900">SokDak</h1>
           </div>
           <div className="flex items-center space-x-4 relative">
-            <button className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
-              <Settings className="w-5 h-5 text-gray-600" />
+            <button className="p-3 hover:bg-gray-100 rounded-lg transition-colors">
+              <Settings className="w-6 h-6 text-gray-600" />
             </button>
             <button
-              onClick={() => setShowProfileModal(true)}
-              className="p-2 hover:bg-gray-100 rounded-lg transition-colors relative"
+              type="button"
+              onClick={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setShowProfileModal(true)
+              }}
+              className="p-3 hover:bg-gray-100 rounded-lg transition-colors relative"
             >
-              <User className="w-5 h-5 text-gray-600" />
+              <User className="w-6 h-6 text-gray-600" />
             </button>
 
             {/* Profile Modal - 우측 상단에 표시 */}
-            {showProfileModal && (
-              <>
-                {/* 배경 오버레이 */}
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setShowProfileModal(false)}
-                />
-                {/* 프로필 모달 */}
-                <div
-                  className="absolute top-full right-0 mt-2 z-50 bg-white rounded-xl shadow-2xl w-80 overflow-hidden"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {/* Profile Header */}
-                  <div className="bg-gradient-to-r from-primary-500 to-primary-600 px-6 py-6">
-                    <div className="flex items-center justify-between mb-4">
-                      <p className="text-white text-sm font-medium">seayul@university.edu</p>
-                      <button
-                        onClick={() => setShowProfileModal(false)}
-                        className="text-white hover:bg-white/20 rounded-full p-1 transition-colors"
-                      >
-                        <X className="w-4 h-4" />
+            <>
+              {/* 배경 오버레이 */}
+              <div
+                className={`fixed inset-0 z-40 transition-opacity duration-200 ${showProfileModal ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                  }`}
+                onClick={() => setShowProfileModal(false)}
+              />
+              {/* 프로필 모달 */}
+              <div
+                className={`absolute top-full right-0 mt-2 z-50 bg-white rounded-xl shadow-2xl w-80 overflow-hidden transition-all duration-200 ease-out ${showProfileModal
+                  ? 'opacity-100 translate-y-0 pointer-events-auto'
+                  : 'opacity-0 -translate-y-2 pointer-events-none'
+                  }`}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Profile Header */}
+                <div className="bg-gradient-to-r from-primary-500 to-primary-600 px-6 py-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <p className="text-white text-sm font-medium">seayul@university.edu</p>
+                    <button
+                      onClick={() => setShowProfileModal(false)}
+                      className="text-white hover:bg-white/20 rounded-full p-1 transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="flex flex-col items-center">
+                    <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center mb-3 shadow-lg relative">
+                      <User className="w-10 h-10 text-primary-600" />
+                      <button className="absolute bottom-0 right-0 w-6 h-6 bg-primary-500 rounded-full flex items-center justify-center border-2 border-white">
+                        <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
                       </button>
                     </div>
-                    <div className="flex flex-col items-center">
-                      <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center mb-3 shadow-lg relative">
-                        <User className="w-10 h-10 text-primary-600" />
-                        <button className="absolute bottom-0 right-0 w-6 h-6 bg-primary-500 rounded-full flex items-center justify-center border-2 border-white">
-                          <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                          </svg>
-                        </button>
-                      </div>
-                      <h2 className="text-xl font-bold text-white mb-1">Prof. Seayul Choi</h2>
-                    </div>
-                  </div>
-
-                  {/* Profile Content */}
-                  <div className="p-4 space-y-3">
-                    <button className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors text-sm font-medium">
-                      <User className="w-4 h-4" />
-                      <span>Profile</span>
-                    </button>
-
-                    <button className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors text-sm font-medium">
-                      <LogOut className="w-4 h-4" />
-                      <span>Logout</span>
-                    </button>
-
-
-
-
-
-
-
-
+                    <h2 className="text-xl font-bold text-white mb-1">Prof. Seayul Choi</h2>
                   </div>
                 </div>
-              </>
-            )}
+
+                {/* Profile Content */}
+                <div className="p-4 space-y-3">
+                  <button className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors text-sm font-medium">
+                    <User className="w-4 h-4" />
+                    <span>Profile</span>
+                  </button>
+
+                  <button className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors text-sm font-medium">
+                    <LogOut className="w-4 h-4" />
+                    <span>Logout</span>
+                  </button>
+
+
+
+
+
+
+
+
+                </div>
+              </div>
+            </>
           </div>
         </header>
 
@@ -318,140 +390,7 @@ function ProfessorDashboard({ onStartClass }) {
             <div>
               <h2 className="text-3xl font-bold text-gray-900 mb-8">My Courses</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Demo Lecture Card */}
-                <div
-                  className="bg-white rounded-xl shadow-md overflow-hidden hover:shadow-lg transition-shadow border-2 border-purple-200"
-                >
-                  {/* Demo Card Background */}
-                  <div
-                    className="h-48 relative"
-                    style={{
-                      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-                      position: 'relative',
-                      overflow: 'hidden'
-                    }}
-                  >
-                    {/* Demo Badge */}
-                    <div className="absolute top-4 right-4 bg-yellow-400 text-yellow-900 px-3 py-1 rounded-full text-xs font-bold flex items-center space-x-1">
-                      <Sparkles className="w-3 h-3" />
-                      <span>DEMO</span>
-                    </div>
-                    
-                    {/* Animated Pattern */}
-                    <div className="absolute inset-0">
-                      <svg width="100%" height="100%">
-                        {Array.from({ length: 30 }, (_, i) => (
-                          <circle
-                            key={i}
-                            cx={`${Math.random() * 100}%`}
-                            cy={`${Math.random() * 100}%`}
-                            r={Math.random() * 3 + 1}
-                            fill="white"
-                            opacity={Math.random() * 0.5 + 0.3}
-                          />
-                        ))}
-                      </svg>
-                    </div>
-                  </div>
-
-                  {/* Demo Course Details */}
-                  <div className="p-6">
-                    <h3 className="text-xl font-bold text-gray-900 mb-2">
-                      Brain-Inspired AI (데모)
-                    </h3>
-                    <p className="text-purple-600 font-medium mb-2">Demo Lecture</p>
-                    
-                    {demoStatus.loading ? (
-                      <p className="text-gray-600 text-sm mb-4">Loading status...</p>
-                    ) : demoStatus.exists ? (
-                      <div className="mb-4 space-y-1">
-                        <p className="text-gray-600 text-sm">
-                          {demoStatus.transcriptions} transcriptions
-                        </p>
-                        <p className="text-gray-600 text-sm">
-                          {demoStatus.questions} questions
-                        </p>
-                        <p className="text-green-600 text-xs font-medium">✅ Ready to view</p>
-                      </div>
-                    ) : (
-                      <p className="text-gray-600 text-sm mb-4">
-                        Demo lecture not created yet
-                      </p>
-                    )}
-                    
-                    <div className="space-y-2">
-                      <button
-                        onClick={handleDemoClick}
-                        disabled={creatingDemo}
-                        className={`w-full font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center space-x-2 ${
-                          demoStatus.exists
-                            ? 'bg-purple-600 hover:bg-purple-700 text-white'
-                            : 'bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white'
-                        }`}
-                      >
-                        {creatingDemo ? (
-                          <>
-                            <RefreshCw className="w-4 h-4 animate-spin" />
-                            <span>Creating Demo...</span>
-                          </>
-                        ) : demoStatus.exists ? (
-                          <>
-                            <Sparkles className="w-4 h-4" />
-                            <span>Open Demo Lecture</span>
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="w-4 h-4" />
-                            <span>Create Demo Lecture</span>
-                          </>
-                        )}
-                      </button>
-                      
-                      {demoStatus.exists && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            onClick={resetDemoQuestions}
-                            disabled={resettingDemo}
-                            className="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2 px-3 rounded-lg transition-colors flex items-center justify-center space-x-1.5 text-sm"
-                          >
-                            {resettingDemo ? (
-                              <>
-                                <RefreshCw className="w-3 h-3 animate-spin" />
-                                <span>Resetting...</span>
-                              </>
-                            ) : (
-                              <>
-                                <RefreshCw className="w-3 h-3" />
-                                <span>Reset Questions</span>
-                              </>
-                            )}
-                          </button>
-                          
-                          <button
-                            onClick={reloadDemoFresh}
-                            disabled={reloadingDemo}
-                            className="bg-orange-100 hover:bg-orange-200 text-orange-700 font-medium py-2 px-3 rounded-lg transition-colors flex items-center justify-center space-x-1.5 text-sm"
-                          >
-                            {reloadingDemo ? (
-                              <>
-                                <RefreshCw className="w-3 h-3 animate-spin" />
-                                <span>Reloading...</span>
-                              </>
-                            ) : (
-                              <>
-                                <Sparkles className="w-3 h-3" />
-                                <span>Reload Fresh</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Regular Course Cards */}
-                {courses.map((course) => (
+                {coursesWithPatterns.map((course) => (
                   <div
                     key={course.id}
                     className="bg-white rounded-xl shadow-md overflow-hidden hover:shadow-lg transition-shadow"
@@ -479,68 +418,62 @@ function ProfessorDashboard({ onStartClass }) {
                           </svg>
                         </div>
                       )}
-                      {course.pattern === 'binary' && (
+                      {course.pattern === 'binary' && course.patternData && (
                         <div className="absolute inset-0 opacity-30">
                           <div className="font-mono text-primary-300 text-xs p-4 leading-tight">
-                            {Array.from({ length: 20 }, () =>
-                              Array.from({ length: 30 }, () => Math.random() > 0.5 ? '1' : '0').join('')
-                            ).join('\n')}
+                            {course.patternData}
                           </div>
                         </div>
                       )}
-                      {course.pattern === 'energy' && (
+                      {course.pattern === 'energy' && course.patternData && (
                         <div className="absolute inset-0">
                           <svg width="100%" height="100%">
                             <defs>
-                              <linearGradient id="energyGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                              <linearGradient id={`energyGradient-${course.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
                                 <stop offset="0%" stopColor="#ffd700" stopOpacity="0.8" />
                                 <stop offset="50%" stopColor="#ff8c00" stopOpacity="0.6" />
                                 <stop offset="100%" stopColor="#ff4500" stopOpacity="0.4" />
                               </linearGradient>
                             </defs>
-                            {Array.from({ length: 15 }, (_, i) => (
+                            {course.patternData.map((line, i) => (
                               <line
                                 key={i}
-                                x1={`${Math.random() * 100}%`}
-                                y1={`${Math.random() * 100}%`}
-                                x2={`${Math.random() * 100}%`}
-                                y2={`${Math.random() * 100}%`}
-                                stroke="url(#energyGradient)"
+                                x1={`${line.x1}%`}
+                                y1={`${line.y1}%`}
+                                x2={`${line.x2}%`}
+                                y2={`${line.y2}%`}
+                                stroke={`url(#energyGradient-${course.id})`}
                                 strokeWidth="2"
                               />
                             ))}
                           </svg>
                         </div>
                       )}
-                      {course.pattern === 'network' && (
+                      {course.pattern === 'network' && course.patternData && (
                         <div className="absolute inset-0">
                           <svg width="100%" height="100%">
                             <defs>
-                              <radialGradient id="networkGradient" cx="50%" cy="50%">
+                              <radialGradient id={`networkGradient-${course.id}`} cx="50%" cy="50%">
                                 <stop offset="0%" stopColor="#00d4ff" stopOpacity="0.8" />
                                 <stop offset="100%" stopColor="#0066cc" stopOpacity="0.3" />
                               </radialGradient>
                             </defs>
-                            {Array.from({ length: 20 }, (_, i) => {
-                              const x = 50 + (Math.random() - 0.5) * 60
-                              const y = 50 + (Math.random() - 0.5) * 60
-                              return (
-                                <g key={i}>
-                                  <circle cx={`${x}%`} cy={`${y}%`} r="3" fill="url(#networkGradient)" />
-                                  {i > 0 && (
-                                    <line
-                                      x1={`${x}%`}
-                                      y1={`${y}%`}
-                                      x2={`${50 + (Math.random() - 0.5) * 60}%`}
-                                      y2={`${50 + (Math.random() - 0.5) * 60}%`}
-                                      stroke="url(#networkGradient)"
-                                      strokeWidth="1"
-                                      opacity="0.4"
-                                    />
-                                  )}
-                                </g>
-                              )
-                            })}
+                            {course.patternData.map((node, i) => (
+                              <g key={i}>
+                                <circle cx={`${node.x}%`} cy={`${node.y}%`} r="3" fill={`url(#networkGradient-${course.id})`} />
+                                {i > 0 && (
+                                  <line
+                                    x1={`${node.x}%`}
+                                    y1={`${node.y}%`}
+                                    x2={`${node.nextX}%`}
+                                    y2={`${node.nextY}%`}
+                                    stroke={`url(#networkGradient-${course.id})`}
+                                    strokeWidth="1"
+                                    opacity="0.4"
+                                  />
+                                )}
+                              </g>
+                            ))}
                           </svg>
                         </div>
                       )}
