@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.database import init_db
-from app.api import lectures, webhooks, questions, quizzes
+from app.api import lectures, webhooks, questions, quizzes, matched_responses
 
 app = FastAPI(
     title="Interactive Education System",
@@ -36,6 +36,7 @@ app.include_router(lectures.router, prefix="/api/lectures", tags=["lectures"])
 app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
 app.include_router(questions.router, prefix="/api/questions", tags=["questions"])
 app.include_router(quizzes.router, prefix="/api/quizzes", tags=["quizzes"])
+app.include_router(matched_responses.router, prefix="/api/matched-responses", tags=["matched-responses"])
 
 @app.get("/")
 async def root():

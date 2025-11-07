@@ -3,7 +3,8 @@ import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, Che
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
 import WhisperRecorder from './components/WhisperRecorder'
-import { startLecture, createWebSocket, answerQuestion, getLectureQuestions } from './api'
+import { startLecture, createWebSocket, answerQuestion, getLectureQuestions, getTranscriptions } from './api'
+import axios from 'axios'
 
 const SUPPORTED_EXTENSIONS = ['pdf', 'pptx', 'ppt']
 
@@ -65,6 +66,7 @@ function LectureNotesScreen({ onFinishLecture }) {
   const [recentTranscriptions, setRecentTranscriptions] = useState([]) // 최근 transcription 저장 (실시간 자막용)
   const [isCaptionVisible, setIsCaptionVisible] = useState(true) // 자막 창 표시 여부
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false) // 자막 창 확장 여부
+  const [manualLectureId, setManualLectureId] = useState('999') // Manual lecture ID input
   const captionScrollRef = useRef(null) // 자막 스크롤 컨테이너 ref
   const blobUrlRef = useRef(null)
   const presentationContainerRef = useRef(null)
@@ -287,6 +289,53 @@ function LectureNotesScreen({ onFinishLecture }) {
       console.error('Error loading questions:', error)
     }
   }, [lectureId])
+
+  // Load existing lecture by ID
+  const loadLectureById = async () => {
+    const id = parseInt(manualLectureId)
+    if (isNaN(id) || id <= 0) {
+      alert('Please enter a valid lecture ID (positive number)')
+      return
+    }
+
+    try {
+      console.log(`📖 Loading lecture ${id}...`)
+      
+      // If loading demo lecture (999), activate it automatically
+      if (id === 999) {
+        try {
+          const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+          await axios.post(`${API_URL}/api/lectures/demo/activate`)
+          console.log('🔥 Demo lecture activated (status -> ACTIVE)')
+        } catch (error) {
+          console.warn('Could not activate demo lecture:', error)
+        }
+      }
+      
+      // Load transcriptions from DB (for pre-recorded lectures like demo)
+      const transcriptions = await getTranscriptions(id)
+      console.log(`📝 Loaded ${transcriptions.length} transcriptions`)
+      
+      // Convert to the format used by state
+      const formattedTranscriptions = transcriptions.map(t => ({
+        id: t.id,
+        text: t.text,
+        start_time: t.start_time,
+        end_time: t.end_time
+      }))
+      
+      setLectureId(id)
+      setLectureTitle(`Lecture ${id}`)
+      setIsPresentationMode(true)
+      setRecentTranscriptions(formattedTranscriptions)
+      setAllQuestions([])
+      
+      console.log(`✅ Loaded lecture ${id} with ${transcriptions.length} transcriptions`)
+    } catch (error) {
+      console.error('Error loading lecture:', error)
+      alert(`Failed to load lecture ${id}: ${error.message}`)
+    }
+  }
 
   // Load questions when lecture starts or lectureId changes
   useEffect(() => {
@@ -676,7 +725,7 @@ function LectureNotesScreen({ onFinishLecture }) {
                       {/* ============================================ */}
                       <div
                         ref={captionScrollRef}
-                        className="overflow-y-auto pr-8 pb-3"
+                        className="overflow-y-auto pr-8 pb-3 custom-scrollbar"
                         style={{
                           maxHeight: isCaptionExpanded ? '380px' : '54px', // 접힌: 54px, 펼친: 380px (400px - 버튼 영역)
                           height: isCaptionExpanded ? '380px' : '54px', // 펼친 상태에서 고정 높이
@@ -891,15 +940,43 @@ function LectureNotesScreen({ onFinishLecture }) {
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100">
       <header className="bg-white shadow-sm border-b">
         <div className="max-w-6xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
-          <div className="flex items-center">
-            <div className="flex items-center justify-center w-12 h-12 rounded-full bg-indigo-100 mr-4">
-              <FileText className="w-6 h-6 text-indigo-600" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center">
+              <div className="flex items-center justify-center w-12 h-12 rounded-full bg-indigo-100 mr-4">
+                <FileText className="w-6 h-6 text-indigo-600" />
+              </div>
+              <div>
+                <h1 className="text-3xl font-semibold text-slate-900">Lecture Notes Viewer</h1>
+                <p className="text-sm text-slate-500 mt-1">
+                  Upload or link a PDF / PPTX file to present lecture notes alongside your session.
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-3xl font-semibold text-slate-900">Lecture Notes Viewer</h1>
-              <p className="text-sm text-slate-500 mt-1">
-                Upload or link a PDF / PPTX file to present lecture notes alongside your session.
-              </p>
+            
+            {/* Manual Lecture Loader */}
+            <div className="flex items-center space-x-2 bg-purple-50 px-4 py-3 rounded-lg border border-purple-200">
+              <Sparkles className="w-4 h-4 text-purple-600" />
+              <label className="text-sm font-medium text-purple-900 whitespace-nowrap">
+                Lecture ID:
+              </label>
+              <input
+                type="number"
+                value={manualLectureId}
+                onChange={(e) => setManualLectureId(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    loadLectureById()
+                  }
+                }}
+                placeholder="999"
+                className="w-20 px-2 py-1 text-sm border border-purple-300 rounded focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+              />
+              <button
+                onClick={loadLectureById}
+                className="px-3 py-1 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded transition-colors"
+              >
+                Load
+              </button>
             </div>
           </div>
         </div>

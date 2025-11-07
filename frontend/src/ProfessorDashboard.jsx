@@ -1,8 +1,15 @@
-import { useState } from 'react'
-import { LayoutDashboard, Megaphone, Settings, User, X } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { LayoutDashboard, Megaphone, Settings, User, X, Sparkles, RefreshCw } from 'lucide-react'
+import axios from 'axios'
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 function ProfessorDashboard({ onStartClass }) {
   const [activePage, setActivePage] = useState('dashboard') // 'dashboard' | 'announcements'
+  const [demoStatus, setDemoStatus] = useState({ exists: false, loading: true })
+  const [creatingDemo, setCreatingDemo] = useState(false)
+  const [resettingDemo, setResettingDemo] = useState(false)
+  const [reloadingDemo, setReloadingDemo] = useState(false)
 
   // 하드코딩된 강의 데이터
   const courses = [
@@ -92,6 +99,91 @@ function ProfessorDashboard({ onStartClass }) {
     })
   }
 
+  // Check demo lecture status on mount
+  useEffect(() => {
+    checkDemoStatus()
+  }, [])
+
+  const checkDemoStatus = async () => {
+    try {
+      const response = await axios.get(`${API_URL}/api/lectures/demo/status`)
+      setDemoStatus({ ...response.data, loading: false })
+    } catch (error) {
+      console.error('Error checking demo status:', error)
+      setDemoStatus({ exists: false, loading: false, error: true })
+    }
+  }
+
+  const createDemoLecture = async () => {
+    setCreatingDemo(true)
+    try {
+      const response = await axios.post(`${API_URL}/api/lectures/demo/create`)
+      console.log('✅ Demo lecture created:', response.data)
+      await checkDemoStatus()
+      alert(`Demo lecture created successfully!\n${response.data.transcriptions_created} transcriptions created\nDuration: ${Math.round(response.data.duration_minutes)} minutes`)
+    } catch (error) {
+      console.error('Error creating demo lecture:', error)
+      alert('Failed to create demo lecture: ' + (error.response?.data?.detail || error.message))
+    } finally {
+      setCreatingDemo(false)
+    }
+  }
+
+  const resetDemoQuestions = async () => {
+    if (!confirm('Are you sure you want to reset all questions for the demo lecture?')) {
+      return
+    }
+    
+    setResettingDemo(true)
+    try {
+      const response = await axios.delete(`${API_URL}/api/lectures/demo/reset-questions`)
+      console.log('✅ Demo questions reset:', response.data)
+      await checkDemoStatus()
+      alert(`Successfully reset demo lecture!\n${response.data.questions_deleted} questions deleted`)
+    } catch (error) {
+      console.error('Error resetting demo:', error)
+      alert('Failed to reset demo: ' + (error.response?.data?.detail || error.message))
+    } finally {
+      setResettingDemo(false)
+    }
+  }
+
+  const reloadDemoFresh = async () => {
+    if (!confirm('This will DELETE lecture 999 and reload fresh from dummy_lec.txt.\nAre you sure?')) {
+      return
+    }
+    
+    setReloadingDemo(true)
+    try {
+      // Delete the demo lecture first
+      await axios.delete(`${API_URL}/api/lectures/demo/delete`)
+      console.log('🗑️ Demo lecture deleted')
+      
+      // Create fresh from txt
+      const response = await axios.post(`${API_URL}/api/lectures/demo/create`)
+      console.log('✅ Demo lecture reloaded fresh:', response.data)
+      await checkDemoStatus()
+      alert(`Successfully reloaded demo lecture!\n${response.data.transcriptions_created} transcriptions created`)
+    } catch (error) {
+      console.error('Error reloading demo:', error)
+      alert('Failed to reload demo: ' + (error.response?.data?.detail || error.message))
+    } finally {
+      setReloadingDemo(false)
+    }
+  }
+
+  const handleDemoClick = () => {
+    if (demoStatus.exists) {
+      // Open the demo lecture in LectureNotesScreen
+      if (onStartClass) {
+        onStartClass(999) // Demo lecture ID
+      }
+    } else {
+      // Create the demo lecture
+      createDemoLecture()
+    }
+  }
+
   return (
     <div className="min-h-screen bg-gray-100 flex">
       {/* Left Sidebar */}
@@ -160,6 +252,139 @@ function ProfessorDashboard({ onStartClass }) {
             <div>
               <h2 className="text-3xl font-bold text-gray-900 mb-8">My Courses</h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Demo Lecture Card */}
+                <div
+                  className="bg-white rounded-xl shadow-md overflow-hidden hover:shadow-lg transition-shadow border-2 border-purple-200"
+                >
+                  {/* Demo Card Background */}
+                  <div
+                    className="h-48 relative"
+                    style={{
+                      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                      position: 'relative',
+                      overflow: 'hidden'
+                    }}
+                  >
+                    {/* Demo Badge */}
+                    <div className="absolute top-4 right-4 bg-yellow-400 text-yellow-900 px-3 py-1 rounded-full text-xs font-bold flex items-center space-x-1">
+                      <Sparkles className="w-3 h-3" />
+                      <span>DEMO</span>
+                    </div>
+                    
+                    {/* Animated Pattern */}
+                    <div className="absolute inset-0">
+                      <svg width="100%" height="100%">
+                        {Array.from({ length: 30 }, (_, i) => (
+                          <circle
+                            key={i}
+                            cx={`${Math.random() * 100}%`}
+                            cy={`${Math.random() * 100}%`}
+                            r={Math.random() * 3 + 1}
+                            fill="white"
+                            opacity={Math.random() * 0.5 + 0.3}
+                          />
+                        ))}
+                      </svg>
+                    </div>
+                  </div>
+
+                  {/* Demo Course Details */}
+                  <div className="p-6">
+                    <h3 className="text-xl font-bold text-gray-900 mb-2">
+                      Brain-Inspired AI (데모)
+                    </h3>
+                    <p className="text-purple-600 font-medium mb-2">Demo Lecture</p>
+                    
+                    {demoStatus.loading ? (
+                      <p className="text-gray-600 text-sm mb-4">Loading status...</p>
+                    ) : demoStatus.exists ? (
+                      <div className="mb-4 space-y-1">
+                        <p className="text-gray-600 text-sm">
+                          {demoStatus.transcriptions} transcriptions
+                        </p>
+                        <p className="text-gray-600 text-sm">
+                          {demoStatus.questions} questions
+                        </p>
+                        <p className="text-green-600 text-xs font-medium">✅ Ready to view</p>
+                      </div>
+                    ) : (
+                      <p className="text-gray-600 text-sm mb-4">
+                        Demo lecture not created yet
+                      </p>
+                    )}
+                    
+                    <div className="space-y-2">
+                      <button
+                        onClick={handleDemoClick}
+                        disabled={creatingDemo}
+                        className={`w-full font-medium py-2.5 px-4 rounded-lg transition-colors flex items-center justify-center space-x-2 ${
+                          demoStatus.exists
+                            ? 'bg-purple-600 hover:bg-purple-700 text-white'
+                            : 'bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white'
+                        }`}
+                      >
+                        {creatingDemo ? (
+                          <>
+                            <RefreshCw className="w-4 h-4 animate-spin" />
+                            <span>Creating Demo...</span>
+                          </>
+                        ) : demoStatus.exists ? (
+                          <>
+                            <Sparkles className="w-4 h-4" />
+                            <span>Open Demo Lecture</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-4 h-4" />
+                            <span>Create Demo Lecture</span>
+                          </>
+                        )}
+                      </button>
+                      
+                      {demoStatus.exists && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            onClick={resetDemoQuestions}
+                            disabled={resettingDemo}
+                            className="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2 px-3 rounded-lg transition-colors flex items-center justify-center space-x-1.5 text-sm"
+                          >
+                            {resettingDemo ? (
+                              <>
+                                <RefreshCw className="w-3 h-3 animate-spin" />
+                                <span>Resetting...</span>
+                              </>
+                            ) : (
+                              <>
+                                <RefreshCw className="w-3 h-3" />
+                                <span>Reset Questions</span>
+                              </>
+                            )}
+                          </button>
+                          
+                          <button
+                            onClick={reloadDemoFresh}
+                            disabled={reloadingDemo}
+                            className="bg-orange-100 hover:bg-orange-200 text-orange-700 font-medium py-2 px-3 rounded-lg transition-colors flex items-center justify-center space-x-1.5 text-sm"
+                          >
+                            {reloadingDemo ? (
+                              <>
+                                <RefreshCw className="w-3 h-3 animate-spin" />
+                                <span>Reloading...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-3 h-3" />
+                                <span>Reload Fresh</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Regular Course Cards */}
                 {courses.map((course) => (
                   <div
                     key={course.id}
