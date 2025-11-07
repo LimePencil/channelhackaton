@@ -23,6 +23,17 @@ export const getTranscriptions = async (lectureId) => {
   return response.data
 }
 
+export const uploadPDF = async (lectureId, file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  const response = await axios.post(`${API_BASE_URL}/lectures/${lectureId}/upload-pdf`, formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    }
+  })
+  return response.data
+}
+
 // Questions
 export const getLectureQuestions = async (lectureId) => {
   const response = await axios.get(`${API_BASE_URL}/questions/lecture/${lectureId}`)

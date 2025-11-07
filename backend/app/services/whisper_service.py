@@ -179,34 +179,66 @@ class WhisperService:
                 transcriptions_by_minute[minute].append(trans)
             
             # Build the formatted context
+            # Separate PDF text (start_time=0) from regular transcriptions
+            pdf_text_lines = []
+            regular_transcription_lines = []
+            
             for minute in sorted(transcriptions_by_minute.keys()):
-                context_lines.append(f"{minute} minute")
                 texts = [t.text.strip() for t in transcriptions_by_minute[minute] if t.text]
                 if texts:
-                    context_lines.append(" ".join(texts))
-                context_lines.append("")
+                    minute_text = " ".join(texts)
+                    if minute == 0:
+                        # PDF text at start_time=0 - mark it specially
+                        pdf_text_lines.append("📄 Lecture Materials (PDF):")
+                        pdf_text_lines.append(minute_text)
+                        pdf_text_lines.append("")
+                    else:
+                        regular_transcription_lines.append(f"{minute} minute")
+                        regular_transcription_lines.append(minute_text)
+                        regular_transcription_lines.append("")
+            
+            # Combine: PDF text first, then regular transcriptions
+            context_lines = [f"Current timestamp: {self._format_timestamp(current_elapsed)}", ""]
+            context_lines.extend(pdf_text_lines)
+            context_lines.extend(regular_transcription_lines)
             
             context = "\n".join(context_lines)
             
             # Limit length to avoid very long contexts (keep more recent content)
+            # But always keep PDF text (start_time=0) if it exists
             max_chars = 4000
             if len(context) > max_chars:
-                # Try to keep whole minutes when truncating
                 lines = context.split('\n')
-                # Always keep the current timestamp line
                 header = lines[:2]  # "Current timestamp: xx:xx" and empty line
+                
+                # Find where PDF text section ends (look for first "X minute" after PDF section)
+                pdf_section_end = 2
+                for i, line in enumerate(lines[2:], start=2):
+                    if "minute" in line and not line.startswith("📄"):
+                        # Found first regular transcription minute marker
+                        pdf_section_end = i
+                        break
+                    pdf_section_end = i + 1
+                
+                # Always keep PDF section if it exists
+                pdf_section = lines[2:pdf_section_end] if pdf_section_end > 2 else []
+                remaining_lines = lines[pdf_section_end:]
+                
+                # Calculate space for PDF section
+                pdf_chars = len('\n'.join(header + pdf_section))
+                remaining_chars = max_chars - pdf_chars
                 
                 # Work backwards from the end to keep most recent content
                 truncated_lines = []
-                char_count = len('\n'.join(header))
-                for line in reversed(lines[2:]):
-                    if char_count + len(line) + 1 <= max_chars:
+                char_count = 0
+                for line in reversed(remaining_lines):
+                    if char_count + len(line) + 1 <= remaining_chars:
                         truncated_lines.insert(0, line)
                         char_count += len(line) + 1
                     else:
                         break
                 
-                context = '\n'.join(header + truncated_lines)
+                context = '\n'.join(header + pdf_section + truncated_lines)
             
             return context if context.strip() else "(No transcription available yet)"
             
