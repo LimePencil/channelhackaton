@@ -26,4 +26,5 @@ class Lecture(Base):
     # Relationships
     transcriptions = relationship("Transcription", back_populates="lecture", cascade="all, delete-orphan")
     questions = relationship("Question", back_populates="lecture", cascade="all, delete-orphan")
+    quizzes = relationship("Quiz", back_populates="lecture", cascade="all, delete-orphan")
 
