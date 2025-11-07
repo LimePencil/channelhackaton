@@ -87,17 +87,17 @@ function LectureNotesScreen() {
     }
   }, [isRecording])
 
-  useEffect(() => {
-    const handleFullscreenChange = () => {
-      const isFullscreen = document.fullscreenElement != null
-      if (!isFullscreen) {
-        setIsPresentationMode(false)
-      }
-    }
+  // useEffect(() => {
+  //   const handleFullscreenChange = () => {
+  //     const isFullscreen = document.fullscreenElement != null
+  //     if (!isFullscreen) {
+  //       setIsPresentationMode(false)
+  //     }
+  //   }
 
-    document.addEventListener('fullscreenchange', handleFullscreenChange)
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
-  }, [])
+  //   document.addEventListener('fullscreenchange', handleFullscreenChange)
+  //   return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  // }, [])
 
   // WebSocket 연결 - 학생 질문 받기
   useEffect(() => {
@@ -114,40 +114,56 @@ function LectureNotesScreen() {
       }
 
       websocket.onmessage = (event) => {
-        const data = JSON.parse(event.data)
-        console.log('📨 WebSocket message received:', data)
+        try {
+          const data = JSON.parse(event.data)
+          console.log('📨 WebSocket message received:', data)
+          console.log('📨 Message type:', data.type)
+          console.log('📨 Full data:', JSON.stringify(data, null, 2))
 
-        if (data.type === 'important_question' || data.type === 'new_question') {
-          console.log('🔔 QUESTION NOTIFICATION RECEIVED!')
-          
-          // 새로운 질문을 알림으로 추가
-          if (data.question) {
-            const newNotification = {
-              id: data.question.id || Date.now(),
-              studentName: data.question.student_name || 'Anonymous Student',
-              question: data.question.question_text || '',
-              isNew: true,
-              isFiltered: data.question.is_filtered || false
-            }
-            
-            setStudentNotifications(prev => {
-              // 이미 존재하는 질문이면 업데이트, 아니면 추가
-              const existingIndex = prev.findIndex(n => n.id === newNotification.id)
-              if (existingIndex >= 0) {
-                const updated = [...prev]
-                updated[existingIndex] = { ...newNotification, isNew: true }
-                return updated
+          if (data.type === 'important_question' || data.type === 'new_question') {
+            console.log('🔔 QUESTION NOTIFICATION RECEIVED!')
+
+            // WebSocket 메시지에서 질문 데이터 추출
+            // QuestionFeed를 참고하면 data.question이 직접 전달될 수 있음
+            const questionData = data.question || data
+
+            if (questionData) {
+              const newNotification = {
+                id: questionData.id || questionData.question?.id || Date.now(),
+                studentName: questionData.student_name || questionData.question?.student_name || 'Anonymous Student',
+                question: questionData.question_text || questionData.question?.question_text || questionData.text || '',
+                isNew: true,
+                isFiltered: questionData.is_filtered || questionData.question?.is_filtered || false
               }
-              return [newNotification, ...prev]
-            })
 
-            // 중요 질문이면 알림음 재생
-            if (data.type === 'important_question') {
-              playNotificationSound()
+              console.log('📝 Creating notification:', newNotification)
+
+              setStudentNotifications(prev => {
+                // 이미 존재하는 질문이면 업데이트, 아니면 추가
+                const existingIndex = prev.findIndex(n => n.id === newNotification.id)
+                if (existingIndex >= 0) {
+                  const updated = [...prev]
+                  updated[existingIndex] = { ...newNotification, isNew: true }
+                  console.log('🔄 Updated existing notification')
+                  return updated
+                }
+                console.log('➕ Added new notification, total:', prev.length + 1)
+                return [newNotification, ...prev]
+              })
+
+              // 중요 질문이면 알림음 재생
+              if (data.type === 'important_question') {
+                playNotificationSound()
+              }
+            } else {
+              console.warn('⚠️ No question data in WebSocket message')
             }
+          } else if (data.type === 'pong') {
+            console.log('💓 Heartbeat pong received')
           }
-        } else if (data.type === 'pong') {
-          console.log('💓 Heartbeat pong received')
+        } catch (error) {
+          console.error('❌ Error parsing WebSocket message:', error)
+          console.error('Raw message:', event.data)
         }
       }
 
@@ -182,14 +198,14 @@ function LectureNotesScreen() {
     const audioContext = new (window.AudioContext || window.webkitAudioContext)()
     const oscillator = audioContext.createOscillator()
     const gainNode = audioContext.createGain()
-    
+
     oscillator.connect(gainNode)
     gainNode.connect(audioContext.destination)
-    
+
     oscillator.frequency.value = 800
     oscillator.type = 'sine'
     gainNode.gain.value = 0.1
-    
+
     oscillator.start()
     setTimeout(() => oscillator.stop(), 200)
   }
@@ -245,7 +261,7 @@ function LectureNotesScreen() {
     }
 
     setErrorMessage('')
-    
+
     // 강의 시작
     try {
       const title = lectureTitle.trim() || `Lecture - ${selectedFileMeta?.name || 'Untitled'}`
@@ -254,7 +270,7 @@ function LectureNotesScreen() {
         title: title,
         description: `Lecture notes: ${selectedFileMeta?.name || 'No file'}`
       })
-      
+
       setLectureId(lecture.id)
       setLectureTitle(lecture.title)
       setIsPresentationMode(true)
@@ -405,11 +421,10 @@ function LectureNotesScreen() {
             <div className="flex items-center space-x-3 pointer-events-auto">
               <button
                 onClick={handleToggleRecording}
-                className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${
-                  isRecording 
-                    ? 'bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/50' 
-                    : 'bg-gray-700 hover:bg-gray-600'
-                }`}
+                className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${isRecording
+                  ? 'bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/50'
+                  : 'bg-gray-700 hover:bg-gray-600'
+                  }`}
               >
                 <div className={`w-4 h-4 rounded-full ${isRecording ? 'bg-white' : 'bg-gray-400'}`} />
               </button>
@@ -425,11 +440,10 @@ function LectureNotesScreen() {
               <button
                 onClick={() => handleSlideNavigation('prev')}
                 disabled={currentSlide === 1}
-                className={`p-2 rounded-full transition-colors ${
-                  currentSlide === 1 
-                    ? 'text-gray-500 cursor-not-allowed' 
-                    : 'text-white hover:bg-white/20'
-                }`}
+                className={`p-2 rounded-full transition-colors ${currentSlide === 1
+                  ? 'text-gray-500 cursor-not-allowed'
+                  : 'text-white hover:bg-white/20'
+                  }`}
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -439,41 +453,37 @@ function LectureNotesScreen() {
               <button
                 onClick={() => handleSlideNavigation('next')}
                 disabled={currentSlide === totalSlides}
-                className={`p-2 rounded-full transition-colors ${
-                  currentSlide === totalSlides 
-                    ? 'text-gray-500 cursor-not-allowed' 
-                    : 'text-white hover:bg-white/20'
-                }`}
+                className={`p-2 rounded-full transition-colors ${currentSlide === totalSlides
+                  ? 'text-gray-500 cursor-not-allowed'
+                  : 'text-white hover:bg-white/20'
+                  }`}
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
             </div>
 
             {/* Right: Student Notifications */}
-            <div className="pointer-events-auto">
+            <div className="pointer-events-auto z-50">
               {studentNotifications.length > 0 && studentNotifications[0].isNew && (
-                <div className={`bg-gray-900/90 backdrop-blur-sm rounded-xl p-4 min-w-[280px] max-w-[320px] border ${
-                  studentNotifications[0].isFiltered ? 'border-red-500' : 'border-gray-700'
-                }`}>
+                <div className={`bg-gray-900/90 backdrop-blur-sm rounded-xl p-4 min-w-[280px] max-w-[320px] border shadow-lg ${studentNotifications[0].isFiltered ? 'border-red-500' : 'border-gray-700'
+                  }`}>
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center space-x-2">
                       <span className="text-white font-medium text-sm">
                         {studentNotifications[0].studentName}
                       </span>
                       <div className="flex items-center space-x-1">
-                        <div className={`w-2 h-2 rounded-full ${
-                          studentNotifications[0].isFiltered ? 'bg-red-500' : 'bg-green-500'
-                        }`} />
-                        <span className={`text-xs font-medium ${
-                          studentNotifications[0].isFiltered ? 'text-red-400' : 'text-green-400'
-                        }`}>
+                        <div className={`w-2 h-2 rounded-full ${studentNotifications[0].isFiltered ? 'bg-red-500' : 'bg-green-500'
+                          }`} />
+                        <span className={`text-xs font-medium ${studentNotifications[0].isFiltered ? 'text-red-400' : 'text-green-400'
+                          }`}>
                           {studentNotifications[0].isFiltered ? 'Important' : 'New'}
                         </span>
                       </div>
                     </div>
-                    <button 
+                    <button
                       onClick={() => {
-                        setStudentNotifications(prev => 
+                        setStudentNotifications(prev =>
                           prev.map((n, i) => i === 0 ? { ...n, isNew: false } : n)
                         )
                       }}
@@ -491,13 +501,15 @@ function LectureNotesScreen() {
           </div>
         </div>
 
-        {/* WhisperRecorder - 녹음 기능 */}
+        {/* WhisperRecorder - 녹음 기능 (프레젠테이션 모드에서는 숨김) */}
         {lectureId && (
-          <WhisperRecorder
-            lectureId={lectureId}
-            isRecording={isRecording}
-            onRecordingChange={setIsRecording}
-          />
+          <div className="hidden">
+            <WhisperRecorder
+              lectureId={lectureId}
+              isRecording={isRecording}
+              onRecordingChange={setIsRecording}
+            />
+          </div>
         )}
       </div>
     )
@@ -607,7 +619,7 @@ function LectureNotesScreen() {
                         Clear
                       </button>
                     </div>
-                    
+
                     {!lectureId && (
                       <div className="mt-4">
                         <label className="block text-xs font-medium text-slate-700 mb-2">
