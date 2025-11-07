@@ -1,0 +1,516 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react'
+import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
+import '@cyntler/react-doc-viewer/dist/index.css'
+
+const SUPPORTED_EXTENSIONS = ['pdf', 'pptx', 'ppt']
+
+const formatBytes = (bytes) => {
+  if (!bytes && bytes !== 0) return ''
+  const units = ['B', 'KB', 'MB', 'GB']
+  let idx = 0
+  let size = bytes
+
+  while (size >= 1024 && idx < units.length - 1) {
+    size /= 1024
+    idx += 1
+  }
+
+  return `${size.toFixed(size >= 10 ? 0 : 1)} ${units[idx]}`
+}
+
+function getExtensionFromName(name = '') {
+  const parts = name.toLowerCase().split('.')
+  return parts.length > 1 ? parts.pop() : ''
+}
+
+function normalizeExtension(ext) {
+  if (ext === 'ppt') return 'pptx'
+  return ext
+}
+
+const formatTime = (seconds) => {
+  const hrs = Math.floor(seconds / 3600)
+  const mins = Math.floor((seconds % 3600) / 60)
+  const secs = seconds % 60
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+}
+
+function LectureNotesScreen() {
+  const [inputUrl, setInputUrl] = useState('')
+  const [documents, setDocuments] = useState([])
+  const [errorMessage, setErrorMessage] = useState('')
+  const [selectedFileMeta, setSelectedFileMeta] = useState(null)
+  const [isPresentationMode, setIsPresentationMode] = useState(false)
+  const [isRecording, setIsRecording] = useState(false)
+  const [recordingTime, setRecordingTime] = useState(0)
+  const [currentSlide, setCurrentSlide] = useState(1)
+  const [totalSlides, setTotalSlides] = useState(20)
+  const [studentNotifications, setStudentNotifications] = useState([
+    { id: 1, studentName: 'Anonymous Student', question: 'Can you explain that concept again?', isNew: true }
+  ])
+  const blobUrlRef = useRef(null)
+  const presentationContainerRef = useRef(null)
+  const docViewerRef = useRef(null)
+  const recordingIntervalRef = useRef(null)
+
+  useEffect(() => {
+    return () => {
+      if (blobUrlRef.current) {
+        URL.revokeObjectURL(blobUrlRef.current)
+      }
+      if (recordingIntervalRef.current) {
+        clearInterval(recordingIntervalRef.current)
+      }
+    }
+  }, [])
+
+  // 녹음 타이머
+  useEffect(() => {
+    if (isRecording) {
+      recordingIntervalRef.current = setInterval(() => {
+        setRecordingTime(prev => prev + 1)
+      }, 1000)
+    } else {
+      if (recordingIntervalRef.current) {
+        clearInterval(recordingIntervalRef.current)
+        recordingIntervalRef.current = null
+      }
+    }
+    return () => {
+      if (recordingIntervalRef.current) {
+        clearInterval(recordingIntervalRef.current)
+      }
+    }
+  }, [isRecording])
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const isFullscreen = document.fullscreenElement != null
+      if (!isFullscreen) {
+        setIsPresentationMode(false)
+      }
+    }
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  }, [])
+
+  const handleSlideNavigation = (direction) => {
+    if (direction === 'next' && currentSlide < totalSlides) {
+      setCurrentSlide(prev => prev + 1)
+    } else if (direction === 'prev' && currentSlide > 1) {
+      setCurrentSlide(prev => prev - 1)
+    }
+  }
+
+  const resetBlobUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current)
+      blobUrlRef.current = null
+    }
+  }
+
+  const setViewerDocument = ({ uri, fileType, name, isBlob = false }) => {
+    setDocuments([
+      {
+        uri,
+        fileType,
+        fileName: name
+      }
+    ])
+
+    if (!isBlob) {
+      resetBlobUrl()
+    }
+  }
+
+  const currentDoc = documents[0]
+
+  const enterFullscreenIfPossible = useCallback(async () => {
+    try {
+      const container = presentationContainerRef.current
+      if (container && container.requestFullscreen) {
+        await container.requestFullscreen()
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen()
+      }
+    } catch (error) {
+      console.warn('Unable to enter fullscreen mode:', error)
+    }
+  }, [])
+
+  const handleStartLecture = async () => {
+    if (!currentDoc) {
+      setErrorMessage('Please upload a document before starting the lecture mode.')
+      return
+    }
+
+    setErrorMessage('')
+    setIsPresentationMode(true)
+    await enterFullscreenIfPossible()
+  }
+
+  const handleExitPresentation = async () => {
+    setIsPresentationMode(false)
+    setIsRecording(false)
+    setRecordingTime(0)
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen()
+      }
+    } catch (error) {
+      console.warn('Unable to exit fullscreen mode:', error)
+    }
+  }
+
+  const handleToggleRecording = () => {
+    setIsRecording(prev => !prev)
+    if (!isRecording) {
+      setRecordingTime(0)
+    }
+  }
+
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+
+    const extension = normalizeExtension(getExtensionFromName(file.name))
+    if (!SUPPORTED_EXTENSIONS.includes(extension)) {
+      setErrorMessage('Unsupported file type. Please upload a PDF or PPTX file.')
+      return
+    }
+
+    resetBlobUrl()
+    const blobUrl = URL.createObjectURL(file)
+    blobUrlRef.current = blobUrl
+
+    setViewerDocument({
+      uri: blobUrl,
+      fileType: extension,
+      name: file.name,
+      isBlob: true
+    })
+
+    setSelectedFileMeta({
+      name: file.name,
+      size: file.size,
+      type: extension
+    })
+    setErrorMessage('')
+    setInputUrl('')
+  }
+
+  const handleUrlSubmit = (event) => {
+    event.preventDefault()
+    if (!inputUrl.trim()) {
+      setErrorMessage('Please enter a file URL to load.')
+      return
+    }
+
+    try {
+      const parsedUrl = new URL(inputUrl.trim())
+      const extension = normalizeExtension(getExtensionFromName(parsedUrl.pathname))
+
+      if (!SUPPORTED_EXTENSIONS.includes(extension)) {
+        setErrorMessage('Unsupported URL format. Please provide a link that ends with .pdf or .pptx.')
+        return
+      }
+
+      setViewerDocument({
+        uri: parsedUrl.toString(),
+        fileType: extension,
+        name: parsedUrl.pathname.split('/').pop() || `lecture-note.${extension}`
+      })
+
+      setSelectedFileMeta({
+        name: parsedUrl.pathname.split('/').pop() || `lecture-note.${extension}`,
+        size: null,
+        type: extension
+      })
+      setErrorMessage('')
+    } catch (error) {
+      console.error('Invalid URL provided:', error)
+      setErrorMessage('The URL appears to be invalid. Please check and try again.')
+    }
+  }
+
+  const clearSelection = () => {
+    resetBlobUrl()
+    setDocuments([])
+    setSelectedFileMeta(null)
+    setErrorMessage('')
+  }
+
+  if (isPresentationMode && currentDoc) {
+    return (
+      <div
+        ref={presentationContainerRef}
+        className="bg-black text-white h-screen w-screen fixed inset-0 relative overflow-hidden"
+      >
+        {/* Exit Button - Top Right */}
+        <button
+          onClick={handleExitPresentation}
+          className="absolute top-6 right-6 z-50 px-4 py-2 bg-white/90 text-slate-900 rounded-full shadow hover:bg-white transition-colors"
+        >
+          <div className="flex items-center space-x-2 text-sm font-medium">
+            <X className="w-4 h-4" />
+            <span>Exit Presentation</span>
+          </div>
+        </button>
+
+        {/* Main Content Area */}
+        <div className="w-full h-full absolute inset-0">
+          <div ref={docViewerRef} className="w-full h-full overflow-hidden">
+            <DocViewer
+              documents={documents}
+              pluginRenderers={DocViewerRenderers}
+              className="w-full h-full"
+              config={{
+                header: {
+                  disableHeader: true
+                },
+                pdfZoom: {
+                  defaultZoom: 1.1,
+                  zoomJump: 0.2
+                }
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Bottom Overlay UI */}
+        <div className="absolute bottom-0 left-0 right-0 z-40 pointer-events-none">
+          <div className="flex items-end justify-between px-6 pb-6">
+            {/* Left: Recording Indicator */}
+            <div className="flex items-center space-x-3 pointer-events-auto">
+              <button
+                onClick={handleToggleRecording}
+                className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${
+                  isRecording 
+                    ? 'bg-red-600 hover:bg-red-700 shadow-lg shadow-red-500/50' 
+                    : 'bg-gray-700 hover:bg-gray-600'
+                }`}
+              >
+                <div className={`w-4 h-4 rounded-full ${isRecording ? 'bg-white' : 'bg-gray-400'}`} />
+              </button>
+              {isRecording && (
+                <span className="text-white text-lg font-mono font-medium">
+                  {formatTime(recordingTime)}
+                </span>
+              )}
+            </div>
+
+            {/* Center: Slide Navigation */}
+            <div className="flex items-center space-x-4 bg-gray-900/90 backdrop-blur-sm px-6 py-3 rounded-full pointer-events-auto">
+              <button
+                onClick={() => handleSlideNavigation('prev')}
+                disabled={currentSlide === 1}
+                className={`p-2 rounded-full transition-colors ${
+                  currentSlide === 1 
+                    ? 'text-gray-500 cursor-not-allowed' 
+                    : 'text-white hover:bg-white/20'
+                }`}
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <span className="text-white text-base font-medium min-w-[100px] text-center">
+                Slide {currentSlide} of {totalSlides}
+              </span>
+              <button
+                onClick={() => handleSlideNavigation('next')}
+                disabled={currentSlide === totalSlides}
+                className={`p-2 rounded-full transition-colors ${
+                  currentSlide === totalSlides 
+                    ? 'text-gray-500 cursor-not-allowed' 
+                    : 'text-white hover:bg-white/20'
+                }`}
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Right: Student Notifications */}
+            <div className="pointer-events-auto">
+              {studentNotifications.length > 0 && studentNotifications[0].isNew && (
+                <div className="bg-gray-900/90 backdrop-blur-sm rounded-xl p-4 min-w-[280px] max-w-[320px] border border-gray-700">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center space-x-2">
+                      <span className="text-white font-medium text-sm">
+                        {studentNotifications[0].studentName}
+                      </span>
+                      <div className="flex items-center space-x-1">
+                        <div className="w-2 h-2 bg-green-500 rounded-full" />
+                        <span className="text-green-400 text-xs font-medium">New</span>
+                      </div>
+                    </div>
+                    <button className="text-gray-400 hover:text-gray-300">
+                      <MessageCircle className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="text-white text-sm leading-relaxed">
+                    {studentNotifications[0].question}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100">
+      <header className="bg-white shadow-sm border-b">
+        <div className="max-w-6xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+          <div className="flex items-center">
+            <div className="flex items-center justify-center w-12 h-12 rounded-full bg-indigo-100 mr-4">
+              <FileText className="w-6 h-6 text-indigo-600" />
+            </div>
+            <div>
+              <h1 className="text-3xl font-semibold text-slate-900">Lecture Notes Viewer</h1>
+              <p className="text-sm text-slate-500 mt-1">
+                Upload or link a PDF / PPTX file to present lecture notes alongside your session.
+              </p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
+        <div className="grid lg:grid-cols-[340px,1fr] gap-6">
+          <div className="space-y-6">
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+              <h2 className="text-lg font-semibold text-slate-900 mb-4">Add Lecture Notes</h2>
+
+              <div className="space-y-5">
+                <div>
+                  <label className="text-sm font-medium text-slate-700 block mb-2">
+                    Upload file
+                  </label>
+                  <label className="flex flex-col items-center justify-center w-full h-36 border-2 border-dashed border-slate-200 rounded-xl hover:border-indigo-300 transition-colors cursor-pointer bg-slate-50">
+                    <input
+                      type="file"
+                      accept=".pdf,.pptx,.ppt"
+                      className="hidden"
+                      onChange={handleFileChange}
+                    />
+                    <Upload className="w-8 h-8 text-indigo-500 mb-2" />
+                    <span className="text-sm font-medium text-slate-800 mb-1">
+                      Drop file or browse
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Supports PDF and PPTX (up to browser limits)
+                    </span>
+                  </label>
+                </div>
+
+                <div className="relative">
+                  <form onSubmit={handleUrlSubmit} className="space-y-3">
+                    <label className="text-sm font-medium text-slate-700 block">
+                      Paste file URL
+                    </label>
+                    <div className="flex rounded-xl border border-slate-200 focus-within:border-indigo-300 focus-within:ring-2 focus-within:ring-indigo-100 overflow-hidden">
+                      <div className="px-3 flex items-center bg-slate-50 border-r border-slate-200">
+                        <LinkIcon className="w-4 h-4 text-slate-400" />
+                      </div>
+                      <input
+                        type="url"
+                        value={inputUrl}
+                        onChange={(e) => setInputUrl(e.target.value)}
+                        placeholder="https://example.com/lecture-notes.pdf"
+                        className="flex-1 px-3 py-2 text-sm text-slate-800 outline-none"
+                      />
+                      <button
+                        type="submit"
+                        className="px-4 bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 transition-colors"
+                      >
+                        Load
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {errorMessage && (
+                  <div className="flex items-start p-3 bg-rose-50 border border-rose-100 text-rose-700 rounded-lg text-sm">
+                    <AlertCircle className="w-4 h-4 mr-2 mt-0.5 flex-shrink-0" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+
+                <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-xs text-indigo-800">
+                  <p className="font-medium text-indigo-900 mb-1">Tips</p>
+                  <ul className="list-disc list-inside space-y-1">
+                    <li>For PPTX files hosted online, ensure the link is publicly accessible.</li>
+                    <li>You can upload local PDF or PPTX files directly from your device.</li>
+                    <li>Use browser fullscreen (F11) for larger viewing during lectures.</li>
+                  </ul>
+                </div>
+
+                {selectedFileMeta && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-sm">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <p className="font-medium text-slate-900">{selectedFileMeta.name}</p>
+                        <p className="text-xs text-slate-500 uppercase tracking-wide mt-1">
+                          {selectedFileMeta.type.toUpperCase()} {selectedFileMeta.size ? `• ${formatBytes(selectedFileMeta.size)}` : ''}
+                        </p>
+                      </div>
+                      <button
+                        onClick={clearSelection}
+                        className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <button
+                      onClick={handleStartLecture}
+                      className="mt-4 w-full inline-flex items-center justify-center px-4 py-2.5 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      disabled={!currentDoc}
+                    >
+                      <Maximize2 className="w-4 h-4 mr-2" />
+                      Start Lecture
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 min-h-[480px] flex flex-col">
+            {currentDoc ? (
+              <DocViewer
+                documents={documents}
+                pluginRenderers={DocViewerRenderers}
+                className="flex-1 rounded-2xl overflow-hidden"
+                config={{
+                  header: {
+                    disableHeader: false,
+                    disableFileName: false,
+                    retainURLParams: true
+                  },
+                  pdfZoom: {
+                    defaultZoom: 1.1,
+                    zoomJump: 0.2
+                  }
+                }}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center flex-1 text-center text-slate-500 p-12">
+                <FileText className="w-12 h-12 text-slate-300 mb-4" />
+                <h3 className="text-lg font-medium text-slate-800 mb-2">No lecture note selected</h3>
+                <p className="text-sm">
+                  Upload a PDF or PPTX file, or paste a public link to load your lecture notes here.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export default LectureNotesScreen
+
