@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react'
 import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react'
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
@@ -241,6 +241,32 @@ function LectureNotesScreen() {
 
   const currentDoc = documents[0]
 
+  // Memoize DocViewer to prevent unnecessary re-renders when recording state changes
+  const presentationDocViewer = useMemo(() => {
+    if (!documents.length) return null
+    return (
+      <DocViewer
+        key={`presentation-${lectureId}-${documents[0]?.uri}`}
+        documents={documents}
+        pluginRenderers={DocViewerRenderers}
+        className="w-full h-full"
+        config={{
+          header: {
+            disableHeader: true
+          },
+          pdfZoom: {
+            defaultZoom: 1.1,
+            zoomJump: 0.2
+          }
+        }}
+        style={{
+          width: '100%',
+          height: '100%'
+        }}
+      />
+    )
+  }, [documents, lectureId])
+
   const enterFullscreenIfPossible = useCallback(async () => {
     try {
       const container = presentationContainerRef.current
@@ -381,7 +407,8 @@ function LectureNotesScreen() {
     return (
       <div
         ref={presentationContainerRef}
-        className="bg-black text-white h-screen w-screen fixed inset-0 relative overflow-hidden"
+        className="bg-black text-white h-screen w-screen fixed inset-0 overflow-hidden"
+        style={{ zIndex: 999 }}
       >
         {/* Exit Button - Top Right */}
         <button
@@ -395,22 +422,9 @@ function LectureNotesScreen() {
         </button>
 
         {/* Main Content Area */}
-        <div className="w-full h-full absolute inset-0">
-          <div ref={docViewerRef} className="w-full h-full overflow-hidden">
-            <DocViewer
-              documents={documents}
-              pluginRenderers={DocViewerRenderers}
-              className="w-full h-full"
-              config={{
-                header: {
-                  disableHeader: true
-                },
-                pdfZoom: {
-                  defaultZoom: 1.1,
-                  zoomJump: 0.2
-                }
-              }}
-            />
+        <div className="w-full h-full absolute inset-0" style={{ zIndex: 1 }}>
+          <div ref={docViewerRef} className="w-full h-full overflow-hidden" style={{ backgroundColor: 'white' }}>
+            {presentationDocViewer}
           </div>
         </div>
 
@@ -501,15 +515,14 @@ function LectureNotesScreen() {
           </div>
         </div>
 
-        {/* WhisperRecorder - 녹음 기능 (프레젠테이션 모드에서는 숨김) */}
+        {/* WhisperRecorder - 녹음 기능 (프레젠테이션 모드에서는 UI 숨김) */}
         {lectureId && (
-          <div className="hidden">
-            <WhisperRecorder
-              lectureId={lectureId}
-              isRecording={isRecording}
-              onRecordingChange={setIsRecording}
-            />
-          </div>
+          <WhisperRecorder
+            lectureId={lectureId}
+            isRecording={isRecording}
+            onRecordingChange={setIsRecording}
+            hideUI={true}
+          />
         )}
       </div>
     )
@@ -652,6 +665,7 @@ function LectureNotesScreen() {
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 min-h-[480px] flex flex-col">
             {currentDoc ? (
               <DocViewer
+                key={`preview-${documents[0]?.uri}`}
                 documents={documents}
                 pluginRenderers={DocViewerRenderers}
                 className="flex-1 rounded-2xl overflow-hidden"

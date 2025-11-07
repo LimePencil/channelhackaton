@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, MicOff } from 'lucide-react'
 
-export default function WhisperRecorder({ lectureId, isRecording, onRecordingChange }) {
+export default function WhisperRecorder({ lectureId, isRecording, onRecordingChange, hideUI = false }) {
   const [status, setStatus] = useState('initializing')
   const wsRef = useRef(null)
   const mediaStreamRef = useRef(null)
@@ -188,12 +188,13 @@ export default function WhisperRecorder({ lectureId, isRecording, onRecordingCha
     }
   }, [isRecording, lectureId])
 
-  if (!isRecording) {
+  // Don't render UI if not recording or if hideUI is true
+  if (!isRecording || hideUI) {
     return null
   }
 
   return (
-    <div className="fixed bottom-4 right-4 bg-white rounded-lg shadow-lg p-4 border-2 border-red-500">
+    <div className="fixed bottom-4 right-4 bg-white rounded-lg shadow-lg p-4 border-2 border-red-500 z-50">
       <div className="flex items-center gap-3">
         {status === 'recording' ? (
           <>
