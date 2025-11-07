@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive } from 'lucide-react'
+import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive, Bot, AlertTriangle } from 'lucide-react'
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
 import WhisperRecorder from './components/WhisperRecorder'
-import { startLecture, createWebSocket, answerQuestion } from './api'
+import { startLecture, createWebSocket, answerQuestion, getLectureQuestions } from './api'
 
 const SUPPORTED_EXTENSIONS = ['pdf', 'pptx', 'ppt']
 
@@ -60,8 +60,8 @@ function LectureNotesScreen() {
   const [lectureId, setLectureId] = useState(null)
   const [lectureTitle, setLectureTitle] = useState('')
   const [ws, setWs] = useState(null)
-  const [selectedQuestion, setSelectedQuestion] = useState(null)
-  const [answerText, setAnswerText] = useState('')
+  const [allQuestions, setAllQuestions] = useState([])
+  const [showQuestionsSidebar, setShowQuestionsSidebar] = useState(false)
   const blobUrlRef = useRef(null)
   const presentationContainerRef = useRef(null)
   const docViewerRef = useRef(null)
@@ -109,21 +109,16 @@ function LectureNotesScreen() {
   //   return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
   // }, [])
 
-  const handleClosePopup = useCallback(() => {
-    setSelectedQuestion(null)
-    setAnswerText('')
-  }, [])
-
-  // ESC 키로 팝업 닫기
+  // ESC 키로 사이드바 닫기
   useEffect(() => {
     const handleEscape = (e) => {
-      if (e.key === 'Escape' && selectedQuestion) {
-        handleClosePopup()
+      if (e.key === 'Escape' && showQuestionsSidebar) {
+        setShowQuestionsSidebar(false)
       }
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [selectedQuestion, handleClosePopup])
+  }, [showQuestionsSidebar])
 
   // WebSocket 연결 - 학생 질문 받기
   useEffect(() => {
@@ -178,6 +173,11 @@ function LectureNotesScreen() {
                 console.log('➕ Added new notification, total:', prev.length + 1)
                 return [newNotification, ...prev]
               })
+
+              // Reload all questions from API
+              setTimeout(() => {
+                loadQuestions()
+              }, 300)
 
               // 중요 질문이면 알림음 재생
               if (data.type === 'important_question') {
@@ -237,6 +237,25 @@ function LectureNotesScreen() {
     oscillator.start()
     setTimeout(() => oscillator.stop(), 200)
   }
+
+  // Load all questions from API
+  const loadQuestions = useCallback(async () => {
+    if (!lectureId) return
+    try {
+      const questions = await getLectureQuestions(lectureId)
+      setAllQuestions(questions)
+      console.log(`📊 Loaded ${questions.length} questions`)
+    } catch (error) {
+      console.error('Error loading questions:', error)
+    }
+  }, [lectureId])
+
+  // Load questions when lecture starts or lectureId changes
+  useEffect(() => {
+    if (lectureId && isPresentationMode) {
+      loadQuestions()
+    }
+  }, [lectureId, isPresentationMode, loadQuestions])
 
   const handleSlideNavigation = (direction) => {
     if (direction === 'next' && currentSlide < totalSlides) {
@@ -382,31 +401,12 @@ function LectureNotesScreen() {
   }
 
   const handleQuestionClick = (notification) => {
-    setSelectedQuestion(notification)
-    setAnswerText('')
-  }
-
-  const handleSendAnswer = async () => {
-    if (!selectedQuestion || !answerText.trim()) return
-
-    try {
-      await answerQuestion(selectedQuestion.id, answerText.trim())
-      setAnswerText('')
-      setSelectedQuestion(null)
-      // 알림에서 제거
-      setStudentNotifications(prev => prev.filter(n => n.id !== selectedQuestion.id))
-    } catch (error) {
-      console.error('Error sending answer:', error)
-      setErrorMessage('Failed to send answer. Please try again.')
-    }
-  }
-
-  const handleArchive = () => {
-    if (!selectedQuestion) return
-    // 알림에서 제거 (아카이브)
-    setStudentNotifications(prev => prev.filter(n => n.id !== selectedQuestion.id))
-    setSelectedQuestion(null)
-    setAnswerText('')
+    // Open the sidebar to show all questions
+    setShowQuestionsSidebar(true)
+    // Mark notification as read
+    setStudentNotifications(prev =>
+      prev.map(n => n.id === notification.id ? { ...n, isNew: false } : n)
+    )
   }
 
   const handleFileChange = (event) => {
@@ -553,46 +553,6 @@ function LectureNotesScreen() {
               </button>
             </div>
 
-            {/* Right: Student Notifications */}
-            <div className="pointer-events-auto z-50">
-              {studentNotifications.length > 0 && studentNotifications[0].isNew && (
-                <div
-                  onClick={() => handleQuestionClick(studentNotifications[0])}
-                  className={`bg-gray-900/90 backdrop-blur-sm rounded-xl p-4 min-w-[280px] max-w-[320px] border shadow-lg cursor-pointer hover:bg-gray-800/90 transition-colors ${studentNotifications[0].isFiltered ? 'border-red-500' : 'border-gray-700'
-                    }`}
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center space-x-2">
-                      <span className="text-white font-medium text-sm">
-                        {studentNotifications[0].studentName}
-                      </span>
-                      <div className="flex items-center space-x-1">
-                        <div className={`w-2 h-2 rounded-full ${studentNotifications[0].isFiltered ? 'bg-red-500' : 'bg-green-500'
-                          }`} />
-                        <span className={`text-xs font-medium ${studentNotifications[0].isFiltered ? 'text-red-400' : 'text-green-400'
-                          }`}>
-                          {studentNotifications[0].isFiltered ? 'Important' : 'New'}
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setStudentNotifications(prev =>
-                          prev.map((n, i) => i === 0 ? { ...n, isNew: false } : n)
-                        )
-                      }}
-                      className="text-gray-400 hover:text-gray-300"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <p className="text-white text-sm leading-relaxed">
-                    {studentNotifications[0].question}
-                  </p>
-                </div>
-              )}
-            </div>
           </div>
         </div>
 
@@ -606,93 +566,139 @@ function LectureNotesScreen() {
           />
         )}
 
-        {/* Question Detail Popup */}
-        {selectedQuestion && (
-          <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm"
-            onClick={handleClosePopup}
+        {/* Floating Questions Button - Bottom Right */}
+        <div className="fixed bottom-6 right-6 z-[70] pointer-events-none">
+          <button
+            onClick={() => setShowQuestionsSidebar(true)}
+            className="pointer-events-auto bg-blue-600 hover:bg-blue-700 text-white rounded-full p-4 shadow-2xl transition-all transform hover:scale-110 focus:outline-none focus:ring-4 focus:ring-blue-400 relative"
+            title="View all student questions"
           >
+            <MessageCircle className="w-6 h-6" />
+            {/* Badge for questions requiring professor attention */}
+            {allQuestions.filter(q => q.question.is_filtered).length > 0 && (
+              <div className="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-bold rounded-full min-w-[24px] h-6 px-1 flex items-center justify-center border-2 border-white shadow-lg animate-pulse z-10">
+                {allQuestions.filter(q => q.question.is_filtered).length}
+              </div>
+            )}
+          </button>
+        </div>
+
+        {/* Questions Sidebar */}
+        {showQuestionsSidebar && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-end bg-black/30 backdrop-blur-sm"
+            onClick={() => setShowQuestionsSidebar(false)}>
             <div
-              className="bg-white border border-gray-300 rounded-2xl shadow-2xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-hidden flex flex-col"
+              className="bg-white h-full w-full max-w-xl shadow-2xl flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
-              <div className="flex items-center justify-between p-6 border-b border-gray-200">
-                <div className="flex items-center space-x-4">
-                  <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center">
-                    <User className="w-6 h-6 text-gray-600" />
-                  </div>
-                  <div>
-                    <h3 className="text-gray-900 font-semibold text-lg">
-                      {selectedQuestion.studentName}
-                    </h3>
-                    <p className="text-gray-600 text-sm">
-                      {formatTimeAgo(selectedQuestion.timeAgo || 120)}
-                    </p>
-                  </div>
+              <div className="flex items-center justify-between p-6 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-purple-50">
+                <div className="flex items-center space-x-3">
+                  <MessageCircle className="w-6 h-6 text-blue-600" />
+                  <h2 className="text-xl font-bold text-gray-900">Student Questions</h2>
+                  <span className="px-2 py-1 bg-blue-600 text-white text-xs font-bold rounded-full">
+                    {allQuestions.length}
+                  </span>
                 </div>
                 <button
-                  onClick={handleClosePopup}
-                  className="text-gray-500 hover:text-gray-700 transition-colors p-2"
+                  onClick={() => setShowQuestionsSidebar(false)}
+                  className="text-gray-500 hover:text-gray-700 transition-colors p-2 rounded-lg hover:bg-gray-100"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              {/* Question Content */}
-              <div className="flex-1 overflow-y-auto p-6">
-                {/* Question Text */}
-                <div className="mb-6">
-                  <p className="text-gray-900 text-lg leading-relaxed">
-                    {selectedQuestion.question}
-                  </p>
-                </div>
-
-                {/* AI Context */}
-                <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 mb-6">
-                  <div className="flex items-center space-x-2 mb-2">
-                    <Sparkles className="w-4 h-4 text-blue-600" />
-                    <span className="text-blue-600 font-semibold text-sm uppercase tracking-wide">
-                      AI CONTEXT
-                    </span>
+              {/* Questions List */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                {allQuestions.length === 0 ? (
+                  <div className="text-center text-gray-500 py-12">
+                    <MessageCircle className="w-12 h-12 mx-auto mb-3 text-gray-400" />
+                    <p className="font-medium">No questions yet</p>
+                    <p className="text-sm mt-1">
+                      Questions from students will appear here
+                    </p>
                   </div>
-                  <p className="text-gray-700 text-sm">
-                    Asked during Slide {selectedQuestion.slideNumber || currentSlide} of {totalSlides}
-                  </p>
-                </div>
+                ) : (
+                  allQuestions
+                    .sort((a, b) => {
+                      // Sort: is_filtered first, then by id descending
+                      if (a.question.is_filtered !== b.question.is_filtered) {
+                        return a.question.is_filtered ? -1 : 1
+                      }
+                      return b.question.id - a.question.id
+                    })
+                    .map((item) => (
+                      <div
+                        key={item.question.id}
+                        className={`border rounded-lg p-4 transition-all ${
+                          item.question.is_filtered
+                            ? 'border-red-400 bg-red-50 shadow-md'
+                            : 'border-blue-200 bg-blue-50'
+                        }`}
+                      >
+                        {/* Status Badge */}
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="flex items-center gap-2">
+                            <User className="w-4 h-4 text-gray-600" />
+                            <span className="font-semibold text-gray-900">
+                              {item.question.student_name}
+                            </span>
+                          </div>
+                          {item.question.is_filtered ? (
+                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-bold bg-red-600 text-white shadow-sm">
+                              <AlertTriangle className="w-3 h-3 mr-1" />
+                              NEEDS PROFESSOR
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-blue-600 text-white shadow-sm">
+                              <Bot className="w-3 h-3 mr-1" />
+                              AI ANSWERED
+                            </span>
+                          )}
+                        </div>
 
-                {/* Answer Input */}
-                <div>
-                  <label className="block text-gray-700 text-sm font-medium mb-2">
-                    Your Answer
-                  </label>
-                  <textarea
-                    value={answerText}
-                    onChange={(e) => setAnswerText(e.target.value)}
-                    placeholder="Type your answer..."
-                    className="w-full px-4 py-3 bg-white border border-gray-300 rounded-lg text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
-                    rows={4}
-                  />
-                </div>
-              </div>
+                        {/* Question Text */}
+                        <div className="mb-3">
+                          <p className="text-sm font-medium text-gray-800 mb-1">Question:</p>
+                          <p className="text-gray-900 leading-relaxed">
+                            {item.question.question_text}
+                          </p>
+                        </div>
 
-              {/* Footer Actions */}
-              <div className="flex items-center justify-end space-x-3 p-6 border-t border-gray-200">
-                <button
-                  onClick={handleArchive}
-                  className="px-6 py-2.5 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-lg font-medium transition-colors flex items-center space-x-2"
-                >
-                  <Archive className="w-4 h-4" />
-                  <span>Archive</span>
-                </button>
-                <button
-                  onClick={handleSendAnswer}
-                  disabled={!answerText.trim()}
-                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center space-x-2"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>Send</span>
-                </button>
+                        {/* Filter Reason */}
+                        {item.question.is_filtered && item.question.filter_reason && (
+                          <div className="mb-3 p-2 bg-red-100 border border-red-300 rounded-md">
+                            <p className="text-xs text-red-700 font-semibold flex items-center">
+                              <AlertTriangle className="w-3 h-3 mr-1" />
+                              {item.question.filter_reason}
+                            </p>
+                          </div>
+                        )}
+
+                        {/* AI Answer */}
+                        {item.answers && item.answers.length > 0 && (
+                          <div className="space-y-2 mt-3 pt-3 border-t border-gray-300">
+                            {item.answers
+                              .filter(answer => answer.answer_type === 'llm')
+                              .map((answer) => (
+                                <div
+                                  key={answer.id}
+                                  className="rounded-lg p-3 bg-blue-100 border border-blue-200"
+                                >
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <Bot className="w-4 h-4 text-blue-600" />
+                                    <span className="font-bold text-blue-700 text-sm">AI Response</span>
+                                  </div>
+                                  <div className="text-sm text-gray-800 whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto">
+                                    {answer.answer_text}
+                                  </div>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+                    ))
+                )}
               </div>
             </div>
           </div>
