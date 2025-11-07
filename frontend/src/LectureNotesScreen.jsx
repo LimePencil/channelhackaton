@@ -3,7 +3,7 @@ import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, Che
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
 import WhisperRecorder from './components/WhisperRecorder'
-import { startLecture, createWebSocket, answerQuestion, getLectureQuestions, getTranscriptions } from './api'
+import { startLecture, createWebSocket, answerQuestion, getLectureQuestions, getTranscriptions, uploadPDF } from './api'
 import axios from 'axios'
 
 const SUPPORTED_EXTENSIONS = ['pdf', 'pptx', 'ppt']
@@ -56,7 +56,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
   const [isRecording, setIsRecording] = useState(false)
   const [recordingTime, setRecordingTime] = useState(0)
   const [currentSlide, setCurrentSlide] = useState(1)
-  const [totalSlides, setTotalSlides] = useState(20)
+  const [totalSlides, setTotalSlides] = useState(1) // Will be updated when document loads
   const [studentNotifications, setStudentNotifications] = useState([])
   const [lectureId, setLectureId] = useState(null)
   const [lectureTitle, setLectureTitle] = useState('')
@@ -67,8 +67,11 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
   const [isCaptionVisible, setIsCaptionVisible] = useState(true) // 자막 창 표시 여부
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false) // 자막 창 확장 여부
   const [manualLectureId, setManualLectureId] = useState('999') // Manual lecture ID input
+  const [uploadingPDF, setUploadingPDF] = useState(false) // PDF 업로드 중 상태
+  const [isBlobDocument, setIsBlobDocument] = useState(false) // Track if document is a blob (uploaded file)
   const captionScrollRef = useRef(null) // 자막 스크롤 컨테이너 ref
   const blobUrlRef = useRef(null)
+  const uploadedFileRef = useRef(null) // Store uploaded file for later use
   const presentationContainerRef = useRef(null)
   const docViewerRef = useRef(null)
   const recordingIntervalRef = useRef(null)
@@ -353,11 +356,380 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
 
   const handleSlideNavigation = (direction) => {
     if (direction === 'next' && currentSlide < totalSlides) {
-      setCurrentSlide(prev => prev + 1)
+      const nextSlide = currentSlide + 1
+      setCurrentSlide(nextSlide)
+      
+      // Try to trigger navigation in DocViewer
+      setTimeout(() => {
+        if (docViewerRef.current) {
+          const container = docViewerRef.current
+          
+          // Method 1: Try PDF.js API
+          try {
+            if (window.PDFViewerApplication) {
+              window.PDFViewerApplication.page = nextSlide
+              console.log('📄 Navigated to page via PDF.js:', nextSlide)
+              return
+            }
+          } catch (e) {
+            console.log('Could not use PDF.js API:', e)
+          }
+          
+          // Method 2: Find and click next button in DocViewer
+          // Try specific ID first (from actual DocViewer)
+          const nextButtonById = container.querySelector('#pdf-pagination-next')
+          if (nextButtonById) {
+            console.log('📄 Found next button by ID: pdf-pagination-next')
+            nextButtonById.click()
+            return
+          }
+          
+          // Try various selectors for next button
+          const nextButtonSelectors = [
+            'button#pdf-pagination-next',
+            'button[aria-label*="next" i]',
+            'button[title*="next" i]',
+            'button[aria-label*=">" i]',
+            'button[title*=">" i]',
+            'button:has(svg[class*="chevron-right"])',
+            'button:has(svg[class*="arrow-right"])',
+            '[role="button"][aria-label*="next" i]',
+            'a[aria-label*="next" i]'
+          ]
+          
+          for (const selector of nextButtonSelectors) {
+            try {
+              const nextButton = container.querySelector(selector)
+              if (nextButton) {
+                console.log('📄 Found next button:', selector)
+                nextButton.click()
+                return
+              }
+            } catch (e) {
+              // Selector might not be supported
+            }
+          }
+          
+          // Method 3: Find all buttons and check their text/aria-label
+          const allButtons = container.querySelectorAll('button, [role="button"], a[href]')
+          for (const btn of allButtons) {
+            const text = (btn.textContent || btn.innerText || '').toLowerCase()
+            const ariaLabel = (btn.getAttribute('aria-label') || '').toLowerCase()
+            const title = (btn.getAttribute('title') || '').toLowerCase()
+            
+            if (text.includes('next') || ariaLabel.includes('next') || title.includes('next') ||
+                text.includes('>') || ariaLabel.includes('>') || title.includes('>')) {
+              console.log('📄 Found next button by text:', text || ariaLabel || title)
+              btn.click()
+              return
+            }
+          }
+          
+          // Method 4: Try keyboard navigation
+          const event = new KeyboardEvent('keydown', { 
+            key: 'ArrowRight', 
+            code: 'ArrowRight',
+            bubbles: true,
+            cancelable: true
+          })
+          container.dispatchEvent(event)
+          console.log('📄 Tried keyboard navigation (ArrowRight)')
+        }
+      }, 100)
     } else if (direction === 'prev' && currentSlide > 1) {
-      setCurrentSlide(prev => prev - 1)
+      const prevSlide = currentSlide - 1
+      setCurrentSlide(prevSlide)
+      
+      // Try to trigger navigation in DocViewer
+      setTimeout(() => {
+        if (docViewerRef.current) {
+          const container = docViewerRef.current
+          
+          // Method 1: Try PDF.js API
+          try {
+            if (window.PDFViewerApplication) {
+              window.PDFViewerApplication.page = prevSlide
+              console.log('📄 Navigated to page via PDF.js:', prevSlide)
+              return
+            }
+          } catch (e) {
+            console.log('Could not use PDF.js API:', e)
+          }
+          
+          // Method 2: Find and click prev button in DocViewer
+          // Try specific ID first (from actual DocViewer)
+          const prevButtonById = container.querySelector('#pdf-pagination-prev')
+          if (prevButtonById) {
+            console.log('📄 Found prev button by ID: pdf-pagination-prev')
+            prevButtonById.click()
+            return
+          }
+          
+          const prevButtonSelectors = [
+            'button#pdf-pagination-prev',
+            'button[aria-label*="prev" i]',
+            'button[title*="prev" i]',
+            'button[aria-label*="<" i]',
+            'button[title*="<" i]',
+            'button:has(svg[class*="chevron-left"])',
+            'button:has(svg[class*="arrow-left"])',
+            '[role="button"][aria-label*="prev" i]',
+            'a[aria-label*="prev" i]'
+          ]
+          
+          for (const selector of prevButtonSelectors) {
+            try {
+              const prevButton = container.querySelector(selector)
+              if (prevButton) {
+                console.log('📄 Found prev button:', selector)
+                prevButton.click()
+                return
+              }
+            } catch (e) {
+              // Selector might not be supported
+            }
+          }
+          
+          // Method 3: Find all buttons and check their text/aria-label
+          const allButtons = container.querySelectorAll('button, [role="button"], a[href]')
+          for (const btn of allButtons) {
+            const text = (btn.textContent || btn.innerText || '').toLowerCase()
+            const ariaLabel = (btn.getAttribute('aria-label') || '').toLowerCase()
+            const title = (btn.getAttribute('title') || '').toLowerCase()
+            
+            if (text.includes('prev') || ariaLabel.includes('prev') || title.includes('prev') ||
+                text.includes('<') || ariaLabel.includes('<') || title.includes('<') ||
+                text.includes('back') || ariaLabel.includes('back') || title.includes('back')) {
+              console.log('📄 Found prev button by text:', text || ariaLabel || title)
+              btn.click()
+              return
+            }
+          }
+          
+          // Method 4: Try keyboard navigation
+          const event = new KeyboardEvent('keydown', { 
+            key: 'ArrowLeft', 
+            code: 'ArrowLeft',
+            bubbles: true,
+            cancelable: true
+          })
+          container.dispatchEvent(event)
+          console.log('📄 Tried keyboard navigation (ArrowLeft)')
+        }
+      }, 100)
     }
   }
+
+  // Get total pages from DocViewer's control bar (e.g., "Page 1/27")
+  useEffect(() => {
+    if (!documents.length) return
+    
+    console.log('📄 Checking for page count, documents:', documents.length)
+    
+    // Wait for DocViewer to fully render
+    const checkPages = () => {
+      const container = docViewerRef.current
+      if (!container) {
+        console.log('📄 DocViewer container not found yet')
+        return
+      }
+
+      console.log('📄 Checking page count in container:', container)
+
+      // Method 1: Try to get pages from PDF.js API
+      try {
+        if (window.PDFViewerApplication) {
+          const totalPages = window.PDFViewerApplication.pagesCount || 
+                            window.PDFViewerApplication.pdfDocument?.numPages
+          if (totalPages && totalPages > 0) {
+            console.log('📄 Total pages from PDF.js:', totalPages)
+            setTotalSlides(totalPages)
+            return
+          } else {
+            console.log('📄 PDF.js found but no page count yet:', {
+              pagesCount: window.PDFViewerApplication.pagesCount,
+              numPages: window.PDFViewerApplication.pdfDocument?.numPages
+            })
+          }
+        } else {
+          console.log('📄 PDF.js not found in window')
+        }
+      } catch (e) {
+        console.log('Could not access PDF.js API:', e)
+      }
+
+      // Method 2: Parse page count from DocViewer's control bar text
+      // Look for text like "Page 1/27" or "1 / 27" in the entire DocViewer
+      // First, try to find the control bar/toolbar specifically
+      const controlBars = container.querySelectorAll('header, [role="toolbar"], [class*="toolbar"], [class*="header"], [class*="control"], [class*="navigation"], [class*="pagination"]')
+        
+        // Check control bars first (more likely to have page info)
+        for (const controlBar of controlBars) {
+          const text = controlBar.textContent || controlBar.innerText || ''
+          // Match patterns like "Page 1/27", "1 / 27", "1/27", "Page 1 of 27"
+          const patterns = [
+            /page\s*(\d+)\s*\/\s*(\d+)/i,  // "Page 1/27"
+            /(\d+)\s*\/\s*(\d+)/,          // "1 / 27" or "1/27"
+            /page\s*(\d+)\s*of\s*(\d+)/i   // "Page 1 of 27"
+          ]
+          
+          for (const pattern of patterns) {
+            const match = text.match(pattern)
+            if (match) {
+              const currentPage = parseInt(match[1])
+              const totalPages = parseInt(match[2])
+              if (totalPages && totalPages > 0 && currentPage > 0) {
+                console.log('📄 Found page info in control bar:', { currentPage, totalPages, text: text.trim().substring(0, 100), element: controlBar.tagName + (controlBar.className ? '.' + controlBar.className : '') })
+                setTotalSlides(totalPages)
+                // Also update current slide if it's different
+                if (currentPage !== currentSlide && currentPage > 0) {
+                  setCurrentSlide(currentPage)
+                }
+                return
+              }
+            }
+          }
+        }
+        
+        // If not found in control bars, search all elements
+        const allTextElements = container.querySelectorAll('*')
+        for (const el of allTextElements) {
+          // Skip if already checked in control bars
+          if (Array.from(controlBars).includes(el)) continue
+          
+          const text = el.textContent || el.innerText || ''
+          // Only check elements that have short text (likely to be page indicators)
+          if (text.length > 100) continue
+          
+          // Match patterns like "Page 1/27", "1 / 27", "1/27", "Page 1 of 27"
+          const patterns = [
+            /page\s*(\d+)\s*\/\s*(\d+)/i,  // "Page 1/27"
+            /(\d+)\s*\/\s*(\d+)/,          // "1 / 27" or "1/27"
+            /page\s*(\d+)\s*of\s*(\d+)/i   // "Page 1 of 27"
+          ]
+          
+          for (const pattern of patterns) {
+            const match = text.match(pattern)
+            if (match) {
+              const currentPage = parseInt(match[1])
+              const totalPages = parseInt(match[2])
+              if (totalPages && totalPages > 0 && currentPage > 0) {
+                console.log('📄 Found page info:', { currentPage, totalPages, text: text.trim(), element: el.tagName + (el.className ? '.' + el.className : '') })
+                setTotalSlides(totalPages)
+                // Also update current slide if it's different
+                if (currentPage !== currentSlide && currentPage > 0) {
+                  setCurrentSlide(currentPage)
+                }
+                return
+              }
+            }
+          }
+        }
+
+      // Method 3: Try to find page count in specific DocViewer control elements
+      // DocViewer usually has a header or toolbar with page info
+      const headerElements = container.querySelectorAll('header, [role="toolbar"], [class*="toolbar"], [class*="header"], [class*="control"]')
+      for (const header of headerElements) {
+        const text = header.textContent || header.innerText || ''
+        const match = text.match(/(\d+)\s*\/\s*(\d+)|page\s*(\d+)\s*\/\s*(\d+)/i)
+        if (match) {
+          const total = parseInt(match[2] || match[4])
+          if (total && total > 0) {
+            console.log('📄 Total pages from header/toolbar:', total)
+            setTotalSlides(total)
+            return
+          }
+        }
+      }
+
+      // Method 4: Try to count page elements
+      const pageElements = container.querySelectorAll('[data-page-number], [class*="page-"], canvas')
+      if (pageElements.length > 0) {
+        const pageCount = pageElements.length
+        if (pageCount > 0 && pageCount !== totalSlides) {
+          console.log('📄 Total pages from element count:', pageCount)
+          setTotalSlides(pageCount)
+        }
+      }
+    }
+
+    // Check multiple times to catch the page info when DocViewer fully renders
+    checkPages()
+    const timeouts = [
+      setTimeout(checkPages, 500),
+      setTimeout(checkPages, 1000),
+      setTimeout(checkPages, 2000),
+      setTimeout(checkPages, 3000),
+      setTimeout(checkPages, 4000),
+      setTimeout(checkPages, 5000)
+    ]
+
+    return () => {
+      timeouts.forEach(timeout => clearTimeout(timeout))
+    }
+  }, [documents]) // Remove currentSlide from dependencies to avoid infinite loop
+
+  // Navigate to specific page when currentSlide changes (for presentation mode)
+  useEffect(() => {
+    if (docViewerRef.current && currentSlide > 0 && isPresentationMode) {
+      console.log('📄 Attempting to navigate to page:', currentSlide)
+      // Wait for DocViewer to render
+      setTimeout(() => {
+        const container = docViewerRef.current
+        if (!container) return
+        
+        // Method 1: Try PDF.js API
+        try {
+          if (window.PDFViewerApplication) {
+            const currentPage = window.PDFViewerApplication.page || 1
+            if (currentPage !== currentSlide) {
+              window.PDFViewerApplication.page = currentSlide
+              console.log('📄 Navigated to page via PDF.js API:', currentSlide)
+              return
+            }
+          }
+        } catch (e) {
+          console.log('Could not access PDF.js API:', e)
+        }
+        
+        // Method 2: Find page input field and set it
+        const pageInput = container.querySelector('input[type="number"], input[aria-label*="page" i], input[name*="page" i]')
+        if (pageInput) {
+          pageInput.value = currentSlide
+          pageInput.dispatchEvent(new Event('change', { bubbles: true }))
+          pageInput.dispatchEvent(new Event('input', { bubbles: true }))
+          console.log('📄 Set page via input field:', currentSlide)
+        }
+        
+        // Method 3: Try to find and click navigation buttons multiple times
+        // Calculate how many clicks needed
+        const currentPageInViewer = window.PDFViewerApplication?.page || 1
+        const clicksNeeded = currentSlide - currentPageInViewer
+        
+        if (clicksNeeded > 0) {
+          // Need to click next button - try ID first
+          const nextButton = container.querySelector('#pdf-pagination-next') ||
+                            container.querySelector('button[aria-label*="next" i], button[title*="next" i], button[aria-label*=">"]')
+          if (nextButton) {
+            for (let i = 0; i < clicksNeeded; i++) {
+              setTimeout(() => nextButton.click(), i * 100)
+            }
+            console.log('📄 Clicking next button', clicksNeeded, 'times')
+          }
+        } else if (clicksNeeded < 0) {
+          // Need to click prev button - try ID first
+          const prevButton = container.querySelector('#pdf-pagination-prev') ||
+                            container.querySelector('button[aria-label*="prev" i], button[title*="prev" i], button[aria-label*="<"]')
+          if (prevButton) {
+            for (let i = 0; i < Math.abs(clicksNeeded); i++) {
+              setTimeout(() => prevButton.click(), i * 100)
+            }
+            console.log('📄 Clicking prev button', Math.abs(clicksNeeded), 'times')
+          }
+        }
+      }, 200) // Wait for DocViewer to fully render
+    }
+  }, [currentSlide, isPresentationMode])
 
   const resetBlobUrl = () => {
     if (blobUrlRef.current) {
@@ -374,6 +746,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
         fileName: name
       }
     ])
+    setIsBlobDocument(isBlob) // Store isBlob state
 
     if (!isBlob) {
       resetBlobUrl()
@@ -382,31 +755,109 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
 
   const currentDoc = documents[0]
 
+  // Create documents with page parameter for PDF navigation
+  const documentsWithPage = useMemo(() => {
+    if (!documents.length) return documents
+    const doc = documents[0]
+    if (doc.fileType === 'pdf' && doc.uri) {
+      try {
+        // For blob URLs, we can't modify them, so we'll use a different approach
+        // Instead, we'll use the activeDocument prop if available
+        const updatedDoc = { ...doc }
+        // Add page number as a hash or query param if possible
+        if (doc.uri.startsWith('blob:')) {
+          // For blob URLs, we need to use a different method
+          // DocViewer should handle page navigation internally
+          return documents
+        } else {
+          // For regular URLs, we can append page parameter
+          const url = new URL(doc.uri)
+          url.searchParams.set('page', currentSlide.toString())
+          updatedDoc.uri = url.toString()
+          return [updatedDoc]
+        }
+      } catch (e) {
+        // If URL parsing fails, return original documents
+        return documents
+      }
+    }
+    return documents
+  }, [documents, currentSlide])
+
   // Memoize DocViewer to prevent unnecessary re-renders when recording state changes
   const presentationDocViewer = useMemo(() => {
     if (!documents.length) return null
     return (
-      <DocViewer
-        key={`presentation-${lectureId}-${documents[0]?.uri}`}
-        documents={documents}
-        pluginRenderers={DocViewerRenderers}
-        className="w-full h-full"
-        config={{
-          header: {
-            disableHeader: true
-          },
-          pdfZoom: {
-            defaultZoom: 1.1,
-            zoomJump: 0.2
-          }
-        }}
-        style={{
-          width: '100%',
-          height: '100%'
-        }}
-      />
+      <div ref={docViewerRef} className="w-full h-full">
+        <DocViewer
+          key={`presentation-${lectureId}-${documents[0]?.uri}-${currentSlide}`}
+          documents={documentsWithPage}
+          pluginRenderers={DocViewerRenderers}
+          className="w-full h-full"
+          config={{
+            header: {
+              disableHeader: true
+            },
+            pdfZoom: {
+              defaultZoom: 1.1,
+              zoomJump: 0.2
+            }
+          }}
+          style={{
+            width: '100%',
+            height: '100%'
+          }}
+          onDocumentChange={(document) => {
+            // Track document changes and update total slides if available
+            console.log('📄 Document changed:', document)
+            if (document?.numPages) {
+              console.log('📄 Total pages from onDocumentChange:', document.numPages)
+              setTotalSlides(document.numPages)
+            } else if (document?.pages) {
+              const pageCount = Array.isArray(document.pages) ? document.pages.length : document.pages
+              if (pageCount > 0) {
+                console.log('📄 Total pages from document.pages:', pageCount)
+                setTotalSlides(pageCount)
+              }
+            }
+          }}
+          onDocumentLoad={(document) => {
+            console.log('📄 Document loaded:', document)
+            // Trigger page count check when document loads
+            setTimeout(() => {
+              if (docViewerRef.current) {
+                const container = docViewerRef.current
+                // Try PDF.js API
+                if (window.PDFViewerApplication) {
+                  const totalPages = window.PDFViewerApplication.pagesCount || 
+                                    window.PDFViewerApplication.pdfDocument?.numPages
+                  if (totalPages && totalPages > 0) {
+                    console.log('📄 Total pages from PDF.js (onDocumentLoad):', totalPages)
+                    setTotalSlides(totalPages)
+                  }
+                }
+                // Try to find page info in DOM
+                const allElements = container.querySelectorAll('*')
+                for (const el of allElements) {
+                  const text = el.textContent || el.innerText || ''
+                  if (text.length > 100) continue
+                  const match = text.match(/(\d+)\s*\/\s*(\d+)|page\s*(\d+)\s*\/\s*(\d+)/i)
+                  if (match) {
+                    const total = parseInt(match[2] || match[4])
+                    if (total && total > 0) {
+                      console.log('📄 Total pages from DOM (onDocumentLoad):', total, 'text:', text.trim().substring(0, 50))
+                      setTotalSlides(total)
+                      break
+                    }
+                  }
+                }
+              }
+            }, 1000)
+          }}
+        />
+      </div>
     )
-  }, [documents, lectureId])
+  }, [documentsWithPage, lectureId, currentSlide])
 
   const enterFullscreenIfPossible = useCallback(async () => {
     try {
@@ -432,16 +883,49 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
     // 강의 시작
     try {
       const title = lectureTitle.trim() || `Lecture - ${selectedFileMeta?.name || 'Untitled'}`
+      
+      // If PDF URL is provided, include it in materials for automatic extraction
+      const materials = inputUrl && inputUrl.trim() && inputUrl.toLowerCase().endsWith('.pdf') 
+        ? inputUrl.trim() 
+        : null
+      
       const lecture = await startLecture({
         professor_id: 'prof_001',
         title: title,
-        description: `Lecture notes: ${selectedFileMeta?.name || 'No file'}`
+        description: `Lecture notes: ${selectedFileMeta?.name || 'No file'}`,
+        materials: materials
       })
 
       setLectureId(lecture.id)
       setLectureTitle(lecture.title)
       setIsPresentationMode(true)
       await enterFullscreenIfPossible()
+
+      // If a PDF file was selected (not URL), upload it for text extraction
+      if (selectedFileMeta && selectedFileMeta.type === 'pdf' && isBlobDocument && uploadedFileRef.current) {
+        console.log('📄 Uploading PDF for text extraction...', {
+          lectureId: lecture.id,
+          fileName: selectedFileMeta.name,
+          hasFile: !!uploadedFileRef.current
+        })
+        setUploadingPDF(true)
+        try {
+          const result = await uploadPDF(lecture.id, uploadedFileRef.current)
+          console.log('✅ PDF uploaded and text extracted:', result)
+        } catch (error) {
+          console.error('❌ Error uploading PDF:', error)
+          setErrorMessage('Failed to extract text from PDF. The file will still be displayed, but text extraction failed.')
+        } finally {
+          setUploadingPDF(false)
+        }
+      } else {
+        console.log('📄 PDF upload skipped:', {
+          hasSelectedFileMeta: !!selectedFileMeta,
+          fileType: selectedFileMeta?.type,
+          isBlob: isBlobDocument,
+          hasFileRef: !!uploadedFileRef.current
+        })
+      }
 
       // // ============================================
       // // 🧪 TEST: 하드코딩된 테스트용 알림 추가
@@ -505,7 +989,7 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
     )
   }
 
-  const handleFileChange = (event) => {
+  const handleFileChange = async (event) => {
     const file = event.target.files?.[0]
     if (!file) return
 
@@ -533,6 +1017,27 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
     })
     setErrorMessage('')
     setInputUrl('')
+
+    // Store file reference for later upload when lecture starts
+    if (extension === 'pdf') {
+      uploadedFileRef.current = file
+    }
+
+    // If lecture is active and file is PDF, upload to backend for text extraction
+    if (lectureId && extension === 'pdf') {
+      setUploadingPDF(true)
+      try {
+        const result = await uploadPDF(lectureId, file)
+        console.log('✅ PDF uploaded and text extracted:', result)
+        setErrorMessage('') // Clear any previous errors
+        // Success message could be shown here if needed
+      } catch (error) {
+        console.error('Error uploading PDF:', error)
+        setErrorMessage('Failed to extract text from PDF. The file will still be displayed, but text extraction failed.')
+      } finally {
+        setUploadingPDF(false)
+      }
+    }
   }
 
   const handleUrlSubmit = (event) => {
@@ -573,6 +1078,8 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
     resetBlobUrl()
     setDocuments([])
     setSelectedFileMeta(null)
+    setIsBlobDocument(false)
+    uploadedFileRef.current = null
     setErrorMessage('')
   }
 
@@ -1063,6 +1570,13 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
                   </ul>
                 </div>
 
+                {uploadingPDF && (
+                  <div className="flex items-center space-x-2 p-3 bg-blue-50 border border-blue-200 text-blue-700 rounded-lg text-sm">
+                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-blue-600 border-t-transparent"></div>
+                    <span>Extracting text from PDF for LLM context...</span>
+                  </div>
+                )}
+
                 {selectedFileMeta && (
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-sm">
                     <div className="flex items-start justify-between">
@@ -1070,6 +1584,9 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
                         <p className="font-medium text-slate-900">{selectedFileMeta.name}</p>
                         <p className="text-xs text-slate-500 uppercase tracking-wide mt-1">
                           {selectedFileMeta.type.toUpperCase()} {selectedFileMeta.size ? `• ${formatBytes(selectedFileMeta.size)}` : ''}
+                          {selectedFileMeta.type === 'pdf' && lectureId && !uploadingPDF && (
+                            <span className="ml-2 text-green-600">• Text extracted for LLM</span>
+                          )}
                         </p>
                       </div>
                       <button
@@ -1111,23 +1628,65 @@ function LectureNotesScreen({ onFinishLecture, onBack }) {
 
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 min-h-[480px] flex flex-col">
             {currentDoc ? (
-              <DocViewer
-                key={`preview-${documents[0]?.uri}`}
-                documents={documents}
-                pluginRenderers={DocViewerRenderers}
-                className="flex-1 rounded-2xl overflow-hidden"
-                config={{
-                  header: {
-                    disableHeader: false,
-                    disableFileName: false,
-                    retainURLParams: true
-                  },
-                  pdfZoom: {
-                    defaultZoom: 1.1,
-                    zoomJump: 0.2
-                  }
-                }}
-              />
+              <div ref={docViewerRef} className="flex-1 rounded-2xl overflow-hidden">
+                <DocViewer
+                  key={`preview-${documents[0]?.uri}`}
+                  documents={documents}
+                  pluginRenderers={DocViewerRenderers}
+                  className="flex-1 rounded-2xl overflow-hidden"
+                  config={{
+                    header: {
+                      disableHeader: false,
+                      disableFileName: false,
+                      retainURLParams: true
+                    },
+                    pdfZoom: {
+                      defaultZoom: 1.1,
+                      zoomJump: 0.2
+                    }
+                  }}
+                  onDocumentChange={(document) => {
+                    console.log('📄 Preview Document changed:', document)
+                    if (document?.numPages) {
+                      console.log('📄 Total pages from preview onDocumentChange:', document.numPages)
+                      setTotalSlides(document.numPages)
+                    }
+                  }}
+                  onDocumentLoad={(document) => {
+                    console.log('📄 Preview Document loaded:', document)
+                    // Trigger page count check when document loads
+                    setTimeout(() => {
+                      if (docViewerRef.current) {
+                        const container = docViewerRef.current
+                        // Try PDF.js API
+                        if (window.PDFViewerApplication) {
+                          const totalPages = window.PDFViewerApplication.pagesCount || 
+                                            window.PDFViewerApplication.pdfDocument?.numPages
+                          if (totalPages && totalPages > 0) {
+                            console.log('📄 Total pages from PDF.js (preview onDocumentLoad):', totalPages)
+                            setTotalSlides(totalPages)
+                          }
+                        }
+                        // Try to find page info in DOM
+                        const allElements = container.querySelectorAll('*')
+                        for (const el of allElements) {
+                          const text = el.textContent || el.innerText || ''
+                          if (text.length > 100) continue
+                          const match = text.match(/(\d+)\s*\/\s*(\d+)|page\s*(\d+)\s*\/\s*(\d+)/i)
+                          if (match) {
+                            const total = parseInt(match[2] || match[4])
+                            if (total && total > 0) {
+                              console.log('📄 Total pages from DOM (preview onDocumentLoad):', total, 'text:', text.trim().substring(0, 50))
+                              setTotalSlides(total)
+                              break
+                            }
+                          }
+                        }
+                      }
+                    }, 1000)
+                  }}
+                />
+              </div>
             ) : (
               <div className="flex flex-col items-center justify-center flex-1 text-center text-slate-500 p-12">
                 <FileText className="w-12 h-12 text-slate-300 mb-4" />

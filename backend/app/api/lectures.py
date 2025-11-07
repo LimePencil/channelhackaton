@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, Request
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, Request, UploadFile, File
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from typing import List, Optional
@@ -83,6 +83,64 @@ class TranscriptionResponse(BaseModel):
         from_attributes = True
 
 
+async def create_pdf_transcription(lecture_id: int, pdf_text: str, db: Session):
+    """
+    Helper function to create a transcription at start_time=0 with PDF text
+    
+    Args:
+        lecture_id: ID of the lecture
+        pdf_text: Extracted text from PDF
+        db: Database session
+    """
+    try:
+        # Check if a transcription at start_time=0 already exists
+        existing = db.query(Transcription).filter(
+            Transcription.lecture_id == lecture_id,
+            Transcription.start_time == 0.0
+        ).first()
+        
+        if existing:
+            # Update existing transcription
+            existing.text = pdf_text
+            existing.end_time = 0.0
+            db.commit()
+            db.refresh(existing)
+            transcription_id = existing.id
+            logger.info(f"📝 Updated existing PDF transcription at start_time=0 for lecture {lecture_id}")
+        else:
+            # Create new transcription at start_time=0
+            pdf_transcription = Transcription(
+                lecture_id=lecture_id,
+                text=pdf_text,
+                start_time=0.0,
+                end_time=0.0
+            )
+            db.add(pdf_transcription)
+            db.commit()
+            db.refresh(pdf_transcription)
+            transcription_id = pdf_transcription.id
+            logger.info(f"📝 Created PDF transcription at start_time=0 for lecture {lecture_id}")
+        
+        # Broadcast via WebSocket
+        await manager.broadcast({
+            "type": "transcription",
+            "data": {
+                "id": transcription_id,
+                "lecture_id": lecture_id,
+                "text": pdf_text[:100] + "..." if len(pdf_text) > 100 else pdf_text,
+                "start_time": 0.0,
+                "end_time": 0.0
+            }
+        }, lecture_id)
+        
+        logger.info(f"✅ PDF text added as transcription at start_time=0 for lecture {lecture_id}")
+        
+    except Exception as e:
+        logger.error(f"Error creating PDF transcription: {e}")
+        db.rollback()
+        raise
+
+
 @router.post("/start", response_model=LectureResponse)
 async def start_lecture(lecture: LectureCreate, db: Session = Depends(get_db)):
     """Start a new lecture session"""
@@ -101,6 +159,18 @@ async def start_lecture(lecture: LectureCreate, db: Session = Depends(get_db)):
     from app.services.whisper_service import whisper_service
     whisper_service.start_lecture(new_lecture.id)
     print(f"✅ Lecture {new_lecture.id} ready to receive audio from frontend")
+    
+    # Extract PDF text if materials contains a PDF URL
+    if lecture.materials:
+        from app.services.pdf_service import pdf_service
+        if pdf_service.is_pdf_url(lecture.materials):
+            logger.info(f"📄 Detected PDF URL in materials, extracting text...")
+            pdf_text = pdf_service.extract_text_from_url(lecture.materials)
+            if pdf_text:
+                await create_pdf_transcription(new_lecture.id, pdf_text, db)
+                logger.info(f"✅ PDF text extracted and added as transcription at start_time=0")
+            else:
+                logger.warning(f"⚠️ Failed to extract text from PDF URL: {lecture.materials}")
     
     return new_lecture
 
@@ -256,6 +326,67 @@ async def upload_audio_raw(lecture_id: int, request: Request, db: Session = Depe
     except Exception as e:
         logger.error(f"Error receiving audio: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{lecture_id}/upload-pdf")
+async def upload_pdf(
+    lecture_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    """
+    Upload a PDF file and extract text as transcription at start_time=0
+    
+    This allows professors to upload PDF lecture materials that will be used
+    as context for the LLM when answering student questions.
+    """
+    try:
+        # Verify lecture exists
+        lecture = db.query(Lecture).filter(Lecture.id == lecture_id).first()
+        if not lecture:
+            raise HTTPException(status_code=404, detail="Lecture not found")
+        
+        # Check if file is PDF
+        if not file.filename.lower().endswith('.pdf'):
+            raise HTTPException(status_code=400, detail="File must be a PDF")
+        
+        # Read PDF file content
+        pdf_content = await file.read()
+        if len(pdf_content) == 0:
+            raise HTTPException(status_code=400, detail="PDF file is empty")
+        
+        # Extract text from PDF
+        from app.services.pdf_service import pdf_service
+        pdf_text = pdf_service.extract_text_from_file(pdf_content)
+        
+        if not pdf_text:
+            raise HTTPException(status_code=500, detail="Failed to extract text from PDF")
+        
+        # Create transcription at start_time=0
+        await create_pdf_transcription(lecture_id, pdf_text, db)
+        
+        # Update lecture materials field with filename
+        if lecture.materials:
+            lecture.materials = f"{lecture.materials}; PDF: {file.filename}"
+        else:
+            lecture.materials = f"PDF: {file.filename}"
+        db.commit()
+        
+        logger.info(f"✅ PDF uploaded and text extracted for lecture {lecture_id}: {file.filename}")
+        
+        return {
+            "status": "success",
+            "lecture_id": lecture_id,
+            "filename": file.filename,
+            "text_length": len(pdf_text),
+            "message": f"PDF text extracted and added as transcription at start_time=0"
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error uploading PDF: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to upload PDF: {str(e)}")
 
 
 @router.websocket("/{lecture_id}/ws")
