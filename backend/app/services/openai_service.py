@@ -143,6 +143,40 @@ def generate_answer(question_text: str, context: str, lecture_materials: str = "
     return "\n".join(answer_parts)
 
 
+async def summarize_lecture_context(context: str) -> str:
+    """
+    Summarize the lecture context to show when the question was asked
+    """
+    if not context or not context.strip():
+        return "No lecture context available"
+    
+    try:
+        if not client:
+            return "Context unavailable"
+        
+        # Very short summary of what was being discussed
+        response = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{
+                "role": "user",
+                "content": f"""Summarize what topic was being discussed in this lecture transcript in ONE short sentence (max 10 words):
+
+{context[:500]}
+
+Format: "Discussing [topic]" or "Explaining [concept]"
+Be specific and concise."""
+            }],
+            temperature=0.3,
+            max_tokens=30
+        )
+        
+        summary = response.choices[0].message.content.strip()
+        return summary
+    except Exception as e:
+        logger.warning(f"Failed to summarize context: {e}")
+        return "During lecture"
+
+
 async def process_question(question_id: int, db_session=None) -> dict:
     """
     Process a student question: filter, generate answer, notify professor if needed
@@ -157,14 +191,17 @@ async def process_question(question_id: int, db_session=None) -> dict:
         
         # Get lecture context
         context = whisper_service.get_recent_context(question.lecture_id, minutes=10)
-        question.context = context
+        
+        # Summarize the context for display
+        context_summary = await summarize_lecture_context(context)
+        question.context = context_summary  # Store summary instead of full context
         
         # Get lecture materials
         from app.models.lecture import Lecture
         lecture = db.query(Lecture).filter(Lecture.id == question.lecture_id).first()
         lecture_materials = lecture.materials if lecture and lecture.materials else ""
         
-        # Generate AI answer using LM backend
+        # Generate AI answer using LM backend (use full context for answer generation)
         # This returns: {"should_be_answered": 0 or 1, "LLM_response": "..."}
         lm_result = await generate_answer_with_lm(question.question_text, context, lecture_materials)
         

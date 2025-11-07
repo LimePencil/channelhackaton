@@ -535,9 +535,57 @@ class LMBackend:
     # ========================================================================
     
     def _check_needs_professor(self, question: str) -> bool:
-        """교수님 답변이 필요한지 확인"""
+        """
+        교수님 답변이 필요한지 확인 - LLM 기반 평가
+        더 많은 질문을 교수님에게 보내도록 낮은 기준 적용
+        """
         question_lower = question.lower().strip()
-        return any(keyword in question_lower for keyword in self.professor_keywords)
+        
+        # 1. 명백히 교수님 답변이 필요한 키워드
+        if any(keyword in question_lower for keyword in self.professor_keywords):
+            return True
+        
+        # 2. LLM을 사용한 질문 복잡도/중요도 평가
+        try:
+            from openai import OpenAI
+            client = OpenAI(api_key=os.environ.get('OPENAI_API_KEY'))
+            
+            # 매우 간단한 평가 프롬프트 - 낮은 기준 적용
+            evaluation_prompt = f"""Evaluate if this student question requires a professor's attention or if AI can answer it.
+
+Student Question: "{question}"
+
+Respond with ONLY "professor" or "ai".
+
+Send to professor if:
+- Question is complex, nuanced, or requires expert judgment
+- Question is about course policy, grading, exams, or assignments
+- Question requires context from previous lectures
+- Question is subjective or asks for opinions
+- Question might have multiple valid answers
+- ANY doubt about whether AI can handle it
+
+Send to AI only if:
+- Question is very simple factual question
+- Answer is clearly in basic course materials
+- Question has a single, straightforward answer
+
+When in doubt, send to professor. Be CONSERVATIVE - prefer sending to professor."""
+
+            response = client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": evaluation_prompt}],
+                temperature=0.3,
+                max_tokens=10
+            )
+            
+            result = response.choices[0].message.content.strip().lower()
+            return "professor" in result
+            
+        except Exception as e:
+            # LLM 평가 실패 시 기본적으로 교수님에게 보냄 (안전한 선택)
+            print(f"LLM evaluation failed: {e}, defaulting to professor review")
+            return True
     
     async def process_question(
         self,
