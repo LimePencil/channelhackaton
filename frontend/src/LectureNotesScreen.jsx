@@ -46,7 +46,7 @@ const formatTimeAgo = (seconds) => {
   return `${mins} min ago`
 }
 
-function LectureNotesScreen() {
+function LectureNotesScreen({ onFinishLecture }) {
   const [inputUrl, setInputUrl] = useState('')
   const [documents, setDocuments] = useState([])
   const [errorMessage, setErrorMessage] = useState('')
@@ -487,16 +487,43 @@ function LectureNotesScreen() {
         className="bg-black text-white h-screen w-screen fixed inset-0 overflow-hidden"
         style={{ zIndex: 999 }}
       >
-        {/* Exit Button - Top Right */}
-        <button
-          onClick={handleExitPresentation}
-          className="absolute top-6 right-6 z-50 px-4 py-2 bg-white/90 text-slate-900 rounded-full shadow hover:bg-white transition-colors"
-        >
-          <div className="flex items-center space-x-2 text-sm font-medium">
-            <X className="w-4 h-4" />
-            <span>Exit Presentation</span>
-          </div>
-        </button>
+        {/* Top Right Buttons */}
+        <div className="absolute top-6 right-6 z-50 flex items-center space-x-3">
+          {/* Finish Lecture Button */}
+          <button
+            onClick={async () => {
+              // 전체 화면 해제
+              try {
+                if (document.fullscreenElement && document.exitFullscreen) {
+                  await document.exitFullscreen()
+                }
+              } catch (error) {
+                console.warn('Unable to exit fullscreen mode:', error)
+              }
+              // 프레젠테이션 모드 종료
+              setIsPresentationMode(false)
+              setIsRecording(false)
+              setRecordingTime(0)
+              // Lecture Analysis로 이동
+              if (onFinishLecture) {
+                onFinishLecture()
+              }
+            }}
+            className="px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-full shadow-lg hover:shadow-xl transition-all font-medium flex items-center space-x-2"
+          >
+            <span>Finish Lecture</span>
+          </button>
+          {/* Exit Button */}
+          <button
+            onClick={handleExitPresentation}
+            className="px-4 py-2 bg-white/90 text-slate-900 rounded-full shadow hover:bg-white transition-colors"
+          >
+            <div className="flex items-center space-x-2 text-sm font-medium">
+              <X className="w-4 h-4" />
+              <span>Exit Presentation</span>
+            </div>
+          </button>
+        </div>
 
         {/* Main Content Area */}
         <div className="w-full h-full absolute inset-0" style={{ zIndex: 1 }}>
