@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive, Bot, AlertTriangle, Maximize, Minimize2 } from 'lucide-react'
+import { FileText, Upload, Link as LinkIcon, AlertCircle, Maximize2, X, Mic, ChevronLeft, ChevronRight, MessageCircle, Sparkles, User, Send, Archive, Bot, AlertTriangle, Maximize, Minimize2, ArrowLeft } from 'lucide-react'
 import DocViewer, { DocViewerRenderers } from '@cyntler/react-doc-viewer'
 import '@cyntler/react-doc-viewer/dist/index.css'
 import WhisperRecorder from './components/WhisperRecorder'
@@ -47,7 +47,7 @@ const formatTimeAgo = (seconds) => {
   return `${mins} min ago`
 }
 
-function LectureNotesScreen({ onFinishLecture }) {
+function LectureNotesScreen({ onFinishLecture, onBack }) {
   const [inputUrl, setInputUrl] = useState('')
   const [documents, setDocuments] = useState([])
   const [errorMessage, setErrorMessage] = useState('')
@@ -800,7 +800,7 @@ function LectureNotesScreen({ onFinishLecture }) {
           <div className="fixed bottom-6 right-6 z-[999] pointer-events-none">
             <button
               onClick={() => setShowQuestionsSidebar(true)}
-              className={`pointer-events-auto bg-blue-600 hover:bg-blue-700 text-white rounded-full p-5 shadow-2xl transition-all hover:scale-110 focus:outline-none focus:ring-4 focus:ring-blue-400/50 ${filteredQuestionsCount > 0
+              className={`pointer-events-auto bg-primary-500 hover:bg-primary-600 text-white rounded-full p-5 shadow-2xl transition-all hover:scale-110 focus:outline-none focus:ring-4 focus:ring-primary-400/50 ${filteredQuestionsCount > 0
                 ? 'animate-bounce'
                 : ''
                 }`}
@@ -825,11 +825,11 @@ function LectureNotesScreen({ onFinishLecture }) {
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Header */}
-                <div className="flex items-center justify-between p-6 border-b border-gray-200 bg-gradient-to-r from-blue-50 to-purple-50">
+                <div className="flex items-center justify-between p-6 border-b border-gray-200 bg-gradient-to-r from-primary-50 to-primary-100">
                   <div className="flex items-center space-x-3">
-                    <MessageCircle className="w-6 h-6 text-blue-600" />
+                    <MessageCircle className="w-6 h-6 text-primary-600" />
                     <h2 className="text-xl font-bold text-gray-900">Student Questions</h2>
-                    <span className="px-2 py-1 bg-blue-600 text-white text-xs font-bold rounded-full">
+                    <span className="px-2 py-1 bg-primary-500 text-white text-xs font-bold rounded-full">
                       {allQuestions.length}
                     </span>
                   </div>
@@ -865,7 +865,7 @@ function LectureNotesScreen({ onFinishLecture }) {
                           key={item.question.id}
                           className={`border rounded-lg p-4 transition-all ${item.question.is_filtered
                             ? 'border-red-400 bg-red-50 shadow-md'
-                            : 'border-blue-200 bg-blue-50'
+                            : 'border-primary-200 bg-primary-50'
                             }`}
                         >
                           {/* Status Badge */}
@@ -876,7 +876,7 @@ function LectureNotesScreen({ onFinishLecture }) {
                                 NEEDS PROFESSOR
                               </span>
                             ) : (
-                              <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-blue-600 text-white shadow-sm">
+                              <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-primary-500 text-white shadow-sm">
                                 <Bot className="w-3 h-3 mr-1" />
                                 AI ANSWERED
                               </span>
@@ -937,46 +937,57 @@ function LectureNotesScreen({ onFinishLecture }) {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100">
+    <div className="min-h-screen bg-gradient-to-br from-primary-50 via-white to-primary-100">
       <header className="bg-white shadow-sm border-b">
         <div className="max-w-6xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between">
             <div className="flex items-center">
-              <div className="flex items-center justify-center w-12 h-12 rounded-full bg-indigo-100 mr-4">
-                <FileText className="w-6 h-6 text-indigo-600" />
+              <div className="flex items-center justify-center w-12 h-12 rounded-full bg-primary-100 mr-4">
+                <FileText className="w-6 h-6 text-primary-600" />
               </div>
               <div>
-                <h1 className="text-3xl font-semibold text-slate-900">Lecture Notes Viewer</h1>
+                <h1 className="text-3xl font-semibold text-slate-900">Lecture</h1>
                 <p className="text-sm text-slate-500 mt-1">
                   Upload or link a PDF / PPTX file to present lecture notes alongside your session.
                 </p>
               </div>
             </div>
             
-            {/* Manual Lecture Loader */}
-            <div className="flex items-center space-x-2 bg-purple-50 px-4 py-3 rounded-lg border border-purple-200">
-              <Sparkles className="w-4 h-4 text-purple-600" />
-              <label className="text-sm font-medium text-purple-900 whitespace-nowrap">
-                Lecture ID:
-              </label>
-              <input
-                type="number"
-                value={manualLectureId}
-                onChange={(e) => setManualLectureId(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    loadLectureById()
-                  }
-                }}
-                placeholder="999"
-                className="w-20 px-2 py-1 text-sm border border-purple-300 rounded focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
-              />
-              <button
-                onClick={loadLectureById}
-                className="px-3 py-1 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded transition-colors"
-              >
-                Load
-              </button>
+            <div className="flex items-center space-x-3">
+              {/* Manual Lecture Loader */}
+              <div className="flex items-center space-x-2 bg-purple-50 px-4 py-3 rounded-lg border border-purple-200">
+                <Sparkles className="w-4 h-4 text-purple-600" />
+                <label className="text-sm font-medium text-purple-900 whitespace-nowrap">
+                  Lecture ID:
+                </label>
+                <input
+                  type="number"
+                  value={manualLectureId}
+                  onChange={(e) => setManualLectureId(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      loadLectureById()
+                    }
+                  }}
+                  placeholder="999"
+                  className="w-20 px-2 py-1 text-sm border border-purple-300 rounded focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                />
+                <button
+                  onClick={loadLectureById}
+                  className="px-3 py-1 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded transition-colors"
+                >
+                  Load
+                </button>
+              </div>
+              {onBack && (
+                <button
+                  onClick={onBack}
+                  className="flex items-center space-x-2 px-4 py-2.5 border-2 border-gray-300 hover:border-gray-400 text-gray-700 hover:text-gray-900 rounded-lg transition-colors font-medium bg-transparent hover:bg-gray-50"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                  <span>Back to Dashboard</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -993,14 +1004,14 @@ function LectureNotesScreen({ onFinishLecture }) {
                   <label className="text-sm font-medium text-slate-700 block mb-2">
                     Upload file
                   </label>
-                  <label className="flex flex-col items-center justify-center w-full h-36 border-2 border-dashed border-slate-200 rounded-xl hover:border-indigo-300 transition-colors cursor-pointer bg-slate-50">
+                  <label className="flex flex-col items-center justify-center w-full h-36 border-2 border-dashed border-slate-200 rounded-xl hover:border-primary-300 transition-colors cursor-pointer bg-slate-50">
                     <input
                       type="file"
                       accept=".pdf,.pptx,.ppt"
                       className="hidden"
                       onChange={handleFileChange}
                     />
-                    <Upload className="w-8 h-8 text-indigo-500 mb-2" />
+                    <Upload className="w-8 h-8 text-primary-500 mb-2" />
                     <span className="text-sm font-medium text-slate-800 mb-1">
                       Drop file or browse
                     </span>
@@ -1015,7 +1026,7 @@ function LectureNotesScreen({ onFinishLecture }) {
                     <label className="text-sm font-medium text-slate-700 block">
                       Paste file URL
                     </label>
-                    <div className="flex rounded-xl border border-slate-200 focus-within:border-indigo-300 focus-within:ring-2 focus-within:ring-indigo-100 overflow-hidden">
+                    <div className="flex rounded-xl border border-slate-200 focus-within:border-primary-300 focus-within:ring-2 focus-within:ring-primary-100 overflow-hidden">
                       <div className="px-3 flex items-center bg-slate-50 border-r border-slate-200">
                         <LinkIcon className="w-4 h-4 text-slate-400" />
                       </div>
@@ -1028,7 +1039,7 @@ function LectureNotesScreen({ onFinishLecture }) {
                       />
                       <button
                         type="submit"
-                        className="px-4 bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 transition-colors"
+                        className="px-4 bg-primary-600 text-white text-sm font-medium hover:bg-primary-700 transition-colors"
                       >
                         Load
                       </button>
@@ -1043,8 +1054,8 @@ function LectureNotesScreen({ onFinishLecture }) {
                   </div>
                 )}
 
-                <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-xs text-indigo-800">
-                  <p className="font-medium text-indigo-900 mb-1">Tips</p>
+                <div className="bg-primary-50 border border-primary-100 rounded-xl p-4 text-xs text-primary-800">
+                  <p className="font-medium text-primary-900 mb-1">Tips</p>
                   <ul className="list-disc list-inside space-y-1">
                     <li>For PPTX files hosted online, ensure the link is publicly accessible.</li>
                     <li>You can upload local PDF or PPTX files directly from your device.</li>
@@ -1063,7 +1074,7 @@ function LectureNotesScreen({ onFinishLecture }) {
                       </div>
                       <button
                         onClick={clearSelection}
-                        className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                        className="text-xs font-medium text-primary-600 hover:text-primary-700"
                       >
                         Clear
                       </button>
@@ -1079,14 +1090,14 @@ function LectureNotesScreen({ onFinishLecture }) {
                           value={lectureTitle}
                           onChange={(e) => setLectureTitle(e.target.value)}
                           placeholder={`Default: ${selectedFileMeta.name}`}
-                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                          className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                         />
                       </div>
                     )}
 
                     <button
                       onClick={handleStartLecture}
-                      className="mt-4 w-full inline-flex items-center justify-center px-4 py-2.5 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="mt-4 w-full inline-flex items-center justify-center px-4 py-2.5 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       disabled={!currentDoc}
                     >
                       <Maximize2 className="w-4 h-4 mr-2" />

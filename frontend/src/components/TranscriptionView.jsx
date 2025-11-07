@@ -141,7 +141,7 @@ export default function TranscriptionView({ lectureId, isRecording }) {
           </div>
           <button
             onClick={loadTranscriptions}
-            className="px-3 py-1 text-sm bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg transition-colors"
+            className="px-3 py-1 text-sm bg-primary-50 hover:bg-primary-100 text-primary-600 rounded-lg transition-colors"
           >
             Refresh
           </button>

@@ -201,7 +201,7 @@ export default function QuestionFeed({ lectureId }) {
             <User className="w-3 h-3 mr-1" />
             {importantQuestions.length} Needs Professor
           </span>
-          <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded-full flex items-center">
+          <span className="px-3 py-1 bg-primary-100 text-primary-700 rounded-full flex items-center">
             <Bot className="w-3 h-3 mr-1" />
             {aiAnsweredQuestions.length} AI Answered
           </span>
@@ -221,7 +221,7 @@ export default function QuestionFeed({ lectureId }) {
         <div className="mt-3 flex gap-3">
           <button
             onClick={() => setShowTestForm(!showTestForm)}
-            className="text-sm text-blue-600 hover:text-blue-700 font-medium"
+            className="text-sm text-primary-600 hover:text-primary-700 font-medium"
           >
             {showTestForm ? 'Hide' : 'Send Test Question'}
           </button>
@@ -235,7 +235,7 @@ export default function QuestionFeed({ lectureId }) {
       </div>
 
       {showTestForm && (
-        <div className="p-4 border-b bg-blue-50">
+        <div className="p-4 border-b bg-primary-50">
           <label className="block text-sm font-medium text-gray-700 mb-2">
             Test Question
           </label>
@@ -250,7 +250,7 @@ export default function QuestionFeed({ lectureId }) {
             />
             <button
               onClick={handleTestQuestion}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm"
+              className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 text-sm"
             >
               Send
             </button>
@@ -281,7 +281,7 @@ export default function QuestionFeed({ lectureId }) {
               <>
                 {index === importantQuestions.length && importantQuestions.length > 0 && (
                   <div className="my-4 border-t-2 border-gray-300 pt-2">
-                    <h3 className="text-xs font-bold text-blue-700 uppercase tracking-wide mb-2 flex items-center">
+                    <h3 className="text-xs font-bold text-primary-700 uppercase tracking-wide mb-2 flex items-center">
                       <Bot className="w-3 h-3 mr-1" />
                       AI Answered Questions
                     </h3>
@@ -292,7 +292,7 @@ export default function QuestionFeed({ lectureId }) {
                   className={`border rounded-lg p-4 cursor-pointer transition-all relative ${
                     item.question.is_filtered
                       ? 'border-red-400 bg-red-50 hover:bg-red-100 shadow-md'
-                      : 'border-blue-200 bg-blue-50 hover:bg-blue-100'
+                      : 'border-primary-200 bg-primary-50 hover:bg-primary-100'
                   } ${
                     selectedQuestion?.question.id === item.question.id
                       ? 'ring-2 ring-blue-500'
@@ -308,7 +308,7 @@ export default function QuestionFeed({ lectureId }) {
                         NEEDS PROFESSOR
                       </span>
                     ) : (
-                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-blue-600 text-white shadow-sm">
+                      <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-primary-600 text-white shadow-sm">
                         <Bot className="w-3 h-3 mr-1" />
                         AI ANSWERED
                       </span>
@@ -350,15 +350,15 @@ export default function QuestionFeed({ lectureId }) {
                             key={answer.id} 
                             className={`rounded-lg p-3 border ${
                               answer.answer_type === 'llm' 
-                                ? 'bg-blue-50 border-blue-200' 
+                                ? 'bg-primary-50 border-primary-200' 
                                 : 'bg-green-50 border-green-200'
                             }`}
                           >
                             <div className="flex items-center gap-1 mb-1">
                               {answer.answer_type === 'llm' ? (
                                 <>
-                                  <Bot className="w-3 h-3 text-blue-600" />
-                                  <span className="font-bold text-blue-700">AI Response</span>
+                                  <Bot className="w-3 h-3 text-primary-600" />
+                                  <span className="font-bold text-primary-700">AI Response</span>
                                 </>
                               ) : (
                                 <>
@@ -403,7 +403,7 @@ export default function QuestionFeed({ lectureId }) {
             <button
               onClick={handleAnswer}
               disabled={!answerText.trim()}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
+              className="px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center"
             >
               <Send className="w-4 h-4 mr-1" />
               Send
