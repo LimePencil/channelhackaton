@@ -1,308 +1,118 @@
-# Interactive Education System
+# SokDak · 속닥
 
-A bidirectional education system that makes lectures more interactive through real-time transcription, AI-powered Q&A, and intelligent question filtering.
+**Students ask questions in Channel Talk. SokDak answers using the lecture materials and alerts instructors when a question needs their attention.**
 
-## 🎯 Features
+🏆 **2nd place · 2025 Channel.io HACKY-TALKY Hackathon** · November 2025 · Team project
 
-### For Professors
-- **Real-time Lecture Transcription**: Automatic speech-to-text using Whisper AI
-- **Intelligent Question Filtering**: AI identifies important questions that need professor attention
-- **Live Dashboard**: Monitor lecture flow, transcription, and student questions in real-time
-- **Quick Response System**: Answer student questions directly through the interface
+[한국어](README.ko.md) · [Question processing](backend/app/services/openai_service.py#L180-L264) · [Instructor view](frontend/src/LectureNotesScreen.jsx)
 
-### For Students (via Channel Talk)
-- **Anonymous Questions**: Ask questions without fear of judgment
-- **Instant AI Answers**: Get immediate answers based on lecture context
-- **No Lecture Disruption**: Questions don't interrupt the flow of the lecture
-- **Professor Attention**: Important questions are flagged for professor review
+## Which questions need the instructor?
 
-### AI Features
-- **Question Filtering**: GPT-4 evaluates question quality and relevance
-- **Context-Aware Answers**: AI generates answers using recent lecture transcription
-- **Duplicate Detection**: Prevents repetitive questions
-- **Active Learning**: System encourages deeper engagement
+Two students send messages during a machine learning lecture. One missed a definition. The other needs a decision about an assignment.
 
-## 🏗️ Architecture
+| Student question | What SokDak does |
+| --- | --- |
+| “What do we use the validation set for?” | Uses the lecture materials and transcript to generate an answer. If classified as routine, the question appears in the list without a separate alert. |
+| “Can I get an extension on the assignment deadline?” | Flags the request for the instructor and updates the number of questions that need attention. |
 
+SokDak generates an AI response in both cases. **The flag is an alert.** It does not hold the reply for approval or grant an extension.
+
+## How a question moves through the system
+
+1. **Prepare the lecture.** The instructor uploads a PDF and starts a session. The backend stores extracted text and incoming transcript segments with the lecture.
+2. **Receive a question.** A Channel Talk `UserMessage` webhook links the question to the most recently started active lecture.
+3. **Classify and answer.** English keywords such as `deadline` and `grading` trigger instructor review. For other questions, a language model assesses whether the instructor should weigh in. A separate generation step uses the lecture materials and transcript to answer the question.
+4. **Notify the instructor.** The backend saves the result in SQLite before sending a WebSocket event. The instructor sees a short summary of the discussion. Answer generation uses the lecture context before summarization.
+
+```mermaid
+sequenceDiagram
+    participant S as Student (Channel Talk)
+    participant B as FastAPI
+    participant D as SQLite
+    participant I as Instructor (React)
+    S->>B: Ask a question
+    B->>D: Save the question
+    B->>B: Classify and generate an answer
+    B->>D: Save the answer and review flag
+    alt Instructor review requested
+        B-->>I: important_question
+    else Routine question
+        B-->>I: new_question
+    end
+    B-->>S: Send the AI response
 ```
-┌─────────────┐      ┌──────────────┐      ┌─────────────┐
-│  Professor  │◄────►│   FastAPI    │◄────►│  Channel    │
-│  Dashboard  │      │   Backend    │      │   Talk      │
-│   (React)   │      │              │      │  (Students) │
-└─────────────┘      └──────────────┘      └─────────────┘
-                            │
-                            ▼
-                     ┌──────────────┐
-                     │              │
-                     │   Whisper    │
-                     │   + GPT-4    │
-                     │   + SQLite   │
-                     │              │
-                     └──────────────┘
-```
 
-## 🚀 Quick Start
+## Try two questions locally
 
-### Prerequisites
-- Python 3.9+
-- Node.js 16+
-- OpenAI API Key
-- Channel Talk Account (optional for MVP)
+You’ll need Python with pip. The optional instructor view also requires Node.js and npm.
 
-### Backend Setup
+Use the interactive FastAPI docs to try the question flow with fictional course material. You can skip Channel Talk and the microphone. Live model calls require an OpenAI API key and may incur charges.
+
+### 1. Start the backend
+
+From the repository root on macOS or Linux, run the following commands.
 
 ```bash
 cd backend
-
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Set up environment variables
-cp .env.example .env
-# Edit .env and add your OPENAI_API_KEY
-
-# Run the server
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-Backend will be available at: http://localhost:8000
-API documentation: http://localhost:8000/docs
+On Windows PowerShell, create the environment with `python -m venv .venv` and activate it with `.\.venv\Scripts\Activate.ps1`.
 
-### Frontend Setup
+Set `OPENAI_API_KEY` in the backend terminal or in an untracked `backend/.env` file. Keep the default SQLite settings.
 
 ```bash
-cd frontend
-
-# Install dependencies
-npm install
-
-# Start development server
-npm run dev
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Frontend will be available at: http://localhost:3000
+### 2. Start a sample lecture
 
-## 📖 Usage Guide
+Open the [interactive API docs](http://127.0.0.1:8000/docs). Select **POST `/api/lectures/start`** → **Try it out**. Paste the following request body, click **Execute**, and save the returned `id`.
 
-### Starting a Lecture
-
-1. Open the professor dashboard at http://localhost:3000
-2. Enter lecture title and description
-3. Click "Start Lecture"
-4. The system will begin:
-   - Recording audio from your microphone
-   - Transcribing in real-time
-   - Processing student questions
-
-### During Lecture
-
-- **Monitor Transcription**: View real-time transcription in the left panel
-- **Review Questions**: Important questions appear highlighted in red
-- **Answer Questions**: Click on a question and type your answer
-- **See AI Responses**: AI automatically answers all questions
-
-### Student Interaction
-
-Students can ask questions through:
-1. **Channel Talk** (production): Integrated chat widget
-2. **Test Interface** (development): Use "Send Test Question" button in dashboard
-
-### Ending a Lecture
-
-1. Click "End Lecture" button
-2. System will:
-   - Stop recording and transcription
-   - Generate lecture summary
-   - Close active question session
-
-## 🔧 Configuration
-
-### Environment Variables
-
-Backend (`.env`):
-```env
-DATABASE_URL=sqlite:///./education_system.db
-OPENAI_API_KEY=your_openai_api_key_here
-CHANNEL_TALK_ACCESS_KEY=your_channel_talk_access_key
-CHANNEL_TALK_SECRET=your_channel_talk_secret
-DEBUG=True
-CORS_ORIGINS=http://localhost:3000,http://localhost:5173
-```
-
-### Whisper Model Selection
-
-In `backend/app/services/whisper_service.py`, you can change the model:
-```python
-whisper_service = WhisperService(model_name="base")
-```
-
-Available models (speed vs accuracy):
-- `tiny`: Fastest, least accurate
-- `base`: Good balance (recommended)
-- `small`: Better accuracy, slower
-- `medium`: High accuracy, slow
-- `large`: Best accuracy, very slow
-
-### Language Configuration
-
-Change transcription language in `whisper_service.py`:
-```python
-result = self.model.transcribe(
-    audio_chunk,
-    language="ko",  # Korean
-    # language="en",  # English
-    fp16=False
-)
-```
-
-## 🧪 Testing
-
-### Test Question Flow (Without Channel Talk)
-
-1. Start a lecture in the dashboard
-2. Click "Send Test Question" in the Question Feed
-3. Enter a question like "What is machine learning?"
-4. System will:
-   - Create question record
-   - Generate context from recent transcription
-   - Filter question with GPT-4
-   - Generate AI answer
-   - Display in dashboard
-
-### API Testing
-
-Use the Swagger UI at http://localhost:8000/docs to test endpoints:
-- POST `/api/lectures/start`
-- POST `/api/webhooks/test-question`
-- GET `/api/questions/lecture/{lecture_id}`
-
-## 📁 Project Structure
-
-```
-channelhackaton/
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   │   ├── lectures.py      # Lecture endpoints
-│   │   │   ├── questions.py     # Question endpoints
-│   │   │   └── webhooks.py      # Channel Talk webhooks
-│   │   ├── models/
-│   │   │   ├── lecture.py       # Lecture model
-│   │   │   ├── transcription.py # Transcription model
-│   │   │   ├── question.py      # Question model
-│   │   │   └── answer.py        # Answer model
-│   │   ├── services/
-│   │   │   ├── whisper_service.py    # Whisper transcription
-│   │   │   ├── openai_service.py     # GPT-4 processing
-│   │   │   └── channeltalk_service.py # Channel Talk API
-│   │   ├── config.py            # Configuration
-│   │   ├── database.py          # Database setup
-│   │   └── main.py              # FastAPI app
-│   ├── requirements.txt
-│   └── README.md
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── LectureControl.jsx    # Start/stop lecture
-│   │   │   ├── TranscriptionView.jsx # Live transcription
-│   │   │   └── QuestionFeed.jsx      # Questions display
-│   │   ├── App.jsx              # Main app
-│   │   ├── api.js               # API client
-│   │   └── main.jsx             # Entry point
-│   ├── package.json
-│   └── README.md
-└── README.md
-```
-
-## 🔌 Channel Talk Integration
-
-### Setup Webhook
-
-1. Go to Channel Talk Dashboard
-2. Navigate to Settings → Developers → Webhooks
-3. Add webhook URL: `https://your-domain.com/api/webhooks/channeltalk`
-4. Subscribe to events: `UserMessage`
-5. Copy Access Key and Secret to `.env`
-
-### Webhook Events
-
-The system listens for `UserMessage` events:
 ```json
 {
-  "event": "UserMessage",
-  "entity": {
-    "plainText": "Student question here",
-    "userId": "user123",
-    "userName": "Student Name",
-    "chatId": "chat456"
-  }
+  "professor_id": "demo",
+  "title": "ML 101",
+  "materials": "We use the validation set to choose hyperparameters. The test set is reserved for final evaluation."
 }
 ```
 
-## 🎓 MVP Limitations
+### 3. Submit two questions
 
-This is an MVP (Minimum Viable Product) for hackathon demonstration:
+Open **POST `/api/webhooks/test-question`** and submit each example separately in the `question_text` field.
 
-- ✅ Single active lecture at a time
-- ✅ SQLite database (easy setup)
-- ✅ Local Whisper model (free)
-- ✅ Basic authentication
-- ❌ Multi-user/multi-class system
-- ❌ Lecture recording playback
-- ❌ Advanced analytics dashboard
-- ❌ Student-facing web interface
-- ❌ Mobile app
+| Input | What to check |
+| --- | --- |
+| `What do we use the validation set for?` | Check whether `result.answer` mentions choosing hyperparameters. The review decision can vary with the model. |
+| `Can I get an extension on the assignment deadline?` | The keyword rule should set `result.should_be_answered` to `1`. |
 
-## 🚀 Future Enhancements
+A value of `0` means a routine question. A value of `1` requests instructor review. The test endpoint does not send a Channel Talk message. Finish with **POST `/api/lectures/{lecture_id}/stop`**, using the ID from step 2.
 
-1. **Advanced Analytics**
-   - Question heatmaps (which parts of lecture had most questions)
-   - Student engagement metrics
-   - Topic difficulty analysis
+### 4. Explore the instructor view
 
-2. **Active Learning Features**
-   - AI-generated quiz questions
-   - Comprehension checks
-   - Supplementary materials
+In another terminal, run these commands from the repository root.
 
-3. **Post-Lecture**
-   - Personalized lecture summaries
-   - Recommended study materials
-   - Community discussion forums
+```bash
+cd frontend
+npm ci
+npm run dev
+```
 
-4. **Multi-Platform**
-   - Mobile apps (iOS/Android)
-   - LMS integration (Canvas, Blackboard)
-   - Video conferencing integration (Zoom, Teams)
+Open the [instructor dashboard](http://localhost:3000), choose **Start Class**, select a PDF, and click **Start Lecture**. With this new lecture open, send the two test questions again. Check the question list and the review count. Use the new lecture ID when stopping this session.
 
-## 🤝 Contributing
+## Channel Talk integration
 
-This is a hackathon project. For improvements:
-1. Test the system with real lectures
-2. Gather feedback from professors and students
-3. Improve AI prompt engineering for better filtering
-4. Add more languages for transcription
+For a live integration, configure `CHANNEL_TALK_ACCESS_KEY` and `CHANNEL_TALK_SECRET` on the backend. Send `UserMessage` events to `POST /api/webhooks/channeltalk`. The [webhook handler](backend/app/api/webhooks.py#L66-L130) acknowledges the event before processing the question in the background.
 
-## 📝 License
+## Demo scope and limitations
 
-MIT License - Built for Channel Talk Hackathon 2025
+- **Concurrent classes** — Both the webhook and the test endpoint use the most recently started active lecture. Keep one lecture active during the demo.
+- **Transcription** — The [recorder](frontend/src/components/WhisperRecorder.jsx) assumes English audio and calls the transcription API directly from the browser. The walkthrough skips audio. Move transcription requests and key handling to the server before deploying publicly.
+- **Analytics** — The [analysis screen](frontend/src/LectureAnalysisScreen.jsx) and its PDF export use sample data.
+- **Data handling** — Lecture content and questions may be sent to an external model. Use fictional material for the demo.
 
-## 🙏 Acknowledgments
+## License
 
-- OpenAI Whisper for transcription
-- OpenAI GPT-4 for intelligent Q&A
-- Channel Talk for student communication platform
-- FastAPI for backend framework
-- React for frontend framework
-
-## ⚠️ Notes
-
-- Whisper model will download on first run (~75MB for base model)
-- Requires microphone access for transcription
-- OpenAI API usage incurs costs (monitor your usage)
-- Test thoroughly before using in production lectures
-
+MIT License · Built for the 2025 Channel Talk Hackathon.
